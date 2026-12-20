@@ -1,0 +1,11 @@
+-- Copyright 2026 The idna-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+pub mod Examples
+pub mod Laws
+pub mod Punycode
+pub mod Roundtrip
+pub mod Uts46
+
+pub use Rattle.idna.specs.Punycode as punycode
+pub use Rattle.idna.specs.Uts46 as uts46

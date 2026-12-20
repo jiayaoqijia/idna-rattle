@@ -1,0 +1,74 @@
+-- Copyright 2026 The idna-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- What each loop keeps, and why it ends.
+from RattleGenerated.Prelude use ThisTarget
+mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+use Rattle.idna.crate.given {𝓁} as asked_for
+from Rattle.core.specs.Text.Utf8 use encode_all
+from Rattle.idna.crate.proofs.Loops use Copying, Passing, Rounding, Running, Scanning, Writing
+from Rattle.idna.specs.Punycode use
+    adapt, adapt_loop, all_basic, basics, integer, integer_from, last_delimiter, least, maxint
+from Rattle.idna.specs.Uts46 use labels_fit
+from RattleGenerated.Prelude use None, Some
+from native.List use drop, length
+from std.Bool use true
+from std.List use ◌++◌
+from std.Path use ◌≡◌
+
+abbrev pub punycode-adapt : asked_for.punycode-adapt-given
+punycode-adapt = record {
+  reduce = λ now.
+    (adapt_loop now.delta now.delta now.k ≡ adapt now.args.delta now.args.points now.args.is_first)
+    × (now.k + 36 * now.delta ≤ 309237645312);
+  reduce-measure = λ now. now.delta;
+}
+
+abbrev pub punycode-last_delimiter : asked_for.punycode-last_delimiter-given
+punycode-last_delimiter = record {
+  search = λ now. (now.i ≤ length now.text.now) × (last_delimiter (drop now.i now.text.now) ≡ None);
+  search-measure = λ now. now.i;
+}
+
+abbrev pub punycode-start : asked_for.punycode-start-given
+punycode-start = record {
+  copy = λ now. (now.output ++ now.copy-iterator ≡ now.basic.now) × (all_basic now.output ≡ true);
+  digits = λ now.
+    Running now.basic.now now.digits.now now.n now.output now.bias now.old_i now.i now.k now.w now.digits-iterator;
+}
+
+abbrev pub punycode-decode_to_string : asked_for.punycode-decode_to_string-given
+punycode-decode_to_string = record {
+  push = λ now. now.text ++ encode_all now.push-iterator ≡ encode_all now.characters;
+}
+
+abbrev pub punycode-least : asked_for.punycode-least-given
+punycode-least = record {
+  scan = λ now. Scanning now.input.now now.n now.found now.scan-iterator;
+}
+
+abbrev pub punycode-write_integer : asked_for.punycode-write_integer-given
+punycode-write_integer = record {
+  digits = λ now. Writing now.args.output.old now.args.bias now.args.delta now.output.old now.q now.k;
+  digits-measure = λ now. now.q;
+}
+
+abbrev pub punycode-encode : asked_for.punycode-encode-given
+punycode-encode = record {
+  copy = λ now. Copying now.input.now now.output now.basic now.copy-iterator;
+  rounds = λ now. Rounding now.input.now now.output now.n now.delta now.bias now.h
+    × (now.basic ≡ length (basics now.input.now));
+  rounds-measure = λ now. 4294967296 - now.n;
+  pass = λ now.
+    Passing now.input.now now.output now.n now.delta now.bias now.h now.pass-iterator
+    × (now.basic ≡ length (basics now.input.now));
+}
+
+abbrev pub uts46-labels_fit : asked_for.uts46-labels_fit-given
+uts46-labels_fit = record {
+  labels = λ now.
+    (labels_fit now.run now.labels-iterator ≡ labels_fit 0 now.name.now)
+    × (now.run + length now.labels-iterator ≤ length now.name.now);
+}

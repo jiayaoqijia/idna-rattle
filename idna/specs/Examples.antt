@@ -1,0 +1,98 @@
+-- Copyright 2026 The idna-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- Known texts, which the proof checker computes from the definition in both directions. The first four are sample
+-- strings of section 7.1 of RFC 3492, under the letters that they have there.
+
+from Rattle.idna.specs.Punycode use
+    adapt, adapt_loop, after, all_basic, basics, decode, digit_char, digit_value, encode, insert, integer, integer_from,
+    is_scalar, last_delimiter, least, pass, rounds, run, smaller, start, then, threshold
+from RattleGenerated.Prelude use None, Some
+from std.List use [], ◌∷◌
+from std.Path use refl, ◌≡◌
+
+-- (A) Arabic (Egyptian): `egbpdaj6bu4bxfgehfvwxn`
+arabic-encodes : encode [ 1604, 1610, 1607, 1605, 1575, 1576, 1578, 1603, 1604, 1605, 1608, 1588, 1593, 1585, 1576,
+      1610, 1567 ]
+    ≡ Some [ 101, 103, 98, 112, 100, 97, 106, 54, 98, 117, 52, 98, 120, 102, 103, 101, 104, 102, 118, 119, 120, 110 ]
+unfolding adapt adapt_loop after all_basic basics decode digit_char digit_value encode insert integer integer_from
+    is_scalar last_delimiter least pass rounds run smaller start then threshold
+arabic-encodes = refl
+
+arabic-decodes : decode [ 101, 103, 98, 112, 100, 97, 106, 54, 98, 117, 52, 98, 120, 102, 103, 101, 104, 102, 118,
+      119, 120, 110 ]
+    ≡ Some [ 1604, 1610, 1607, 1605, 1575, 1576, 1578, 1603, 1604, 1605, 1608, 1588, 1593, 1585, 1576, 1610, 1567 ]
+unfolding adapt adapt_loop after all_basic basics decode digit_char digit_value encode insert integer integer_from
+    is_scalar last_delimiter least pass rounds run smaller start then threshold
+arabic-decodes = refl
+
+-- (B) Chinese (simplified): `ihqwcrb4cv8a8dqg056pqjye`
+chinese-encodes : encode [ 20182, 20204, 20026, 20160, 20040, 19981, 35828, 20013, 25991 ]
+    ≡ Some [ 105, 104, 113, 119, 99, 114, 98, 52, 99, 118, 56, 97, 56, 100, 113, 103, 48, 53, 54, 112, 113, 106, 121,
+          101 ]
+unfolding adapt adapt_loop after all_basic basics decode digit_char digit_value encode insert integer integer_from
+    is_scalar last_delimiter least pass rounds run smaller start then threshold
+chinese-encodes = refl
+
+chinese-decodes : decode [ 105, 104, 113, 119, 99, 114, 98, 52, 99, 118, 56, 97, 56, 100, 113, 103, 48, 53, 54, 112,
+      113, 106, 121, 101 ]
+    ≡ Some [ 20182, 20204, 20026, 20160, 20040, 19981, 35828, 20013, 25991 ]
+unfolding adapt adapt_loop after all_basic basics decode digit_char digit_value encode insert integer integer_from
+    is_scalar last_delimiter least pass rounds run smaller start then threshold
+chinese-decodes = refl
+
+-- (L) 3<nen>B<gumi><kinpachi><sensei>: `3B-ww4c5e180e575a65lsy2b`
+japanese-encodes : encode [ 51, 24180, 66, 32068, 37329, 20843, 20808, 29983 ]
+    ≡ Some [ 51, 66, 45, 119, 119, 52, 99, 53, 101, 49, 56, 48, 101, 53, 55, 53, 97, 54, 53, 108, 115, 121, 50, 98 ]
+unfolding adapt adapt_loop after all_basic basics decode digit_char digit_value encode insert integer integer_from
+    is_scalar last_delimiter least pass rounds run smaller start then threshold
+japanese-encodes = refl
+
+japanese-decodes : decode [ 51, 66, 45, 119, 119, 52, 99, 53, 101, 49, 56, 48, 101, 53, 55, 53, 97, 54, 53, 108, 115,
+      121, 50, 98 ]
+    ≡ Some [ 51, 24180, 66, 32068, 37329, 20843, 20808, 29983 ]
+unfolding adapt adapt_loop after all_basic basics decode digit_char digit_value encode insert integer integer_from
+    is_scalar last_delimiter least pass rounds run smaller start then threshold
+japanese-decodes = refl
+
+-- (S) -> $1.00 <-: `-> $1.00 <--`
+pure_ascii-encodes : encode [ 45, 62, 32, 36, 49, 46, 48, 48, 32, 60, 45 ]
+    ≡ Some [ 45, 62, 32, 36, 49, 46, 48, 48, 32, 60, 45, 45 ]
+unfolding adapt adapt_loop after all_basic basics decode digit_char digit_value encode insert integer integer_from
+    is_scalar last_delimiter least pass rounds run smaller start then threshold
+pure_ascii-encodes = refl
+
+pure_ascii-decodes : decode [ 45, 62, 32, 36, 49, 46, 48, 48, 32, 60, 45, 45 ]
+    ≡ Some [ 45, 62, 32, 36, 49, 46, 48, 48, 32, 60, 45 ]
+unfolding adapt adapt_loop after all_basic basics decode digit_char digit_value encode insert integer integer_from
+    is_scalar last_delimiter least pass rounds run smaller start then threshold
+pure_ascii-decodes = refl
+
+-- bücher: `bcher-kva`
+bucher-encodes : encode [ 98, 252, 99, 104, 101, 114 ]
+    ≡ Some [ 98, 99, 104, 101, 114, 45, 107, 118, 97 ]
+unfolding adapt adapt_loop after all_basic basics decode digit_char digit_value encode insert integer integer_from
+    is_scalar last_delimiter least pass rounds run smaller start then threshold
+bucher-encodes = refl
+
+bucher-decodes : decode [ 98, 99, 104, 101, 114, 45, 107, 118, 97 ]
+    ≡ Some [ 98, 252, 99, 104, 101, 114 ]
+unfolding adapt adapt_loop after all_basic basics decode digit_char digit_value encode insert integer integer_from
+    is_scalar last_delimiter least pass rounds run smaller start then threshold
+bucher-decodes = refl
+
+-- A digit that is none, an integer that doesn't end, and one that is too large for 32 bits
+bad_digit : decode [ 98, 99, 104, 101, 114, 45, 107, 118, 33 ] ≡ None
+unfolding adapt adapt_loop after all_basic basics decode digit_char digit_value encode insert integer integer_from
+    is_scalar last_delimiter least pass rounds run smaller start then threshold
+bad_digit = refl
+
+unfinished : decode [ 98, 99, 104, 101, 114, 45, 107, 118 ] ≡ None
+unfolding adapt adapt_loop after all_basic basics decode digit_char digit_value encode insert integer integer_from
+    is_scalar last_delimiter least pass rounds run smaller start then threshold
+unfinished = refl
+
+too_large : decode [ 57, 57, 57, 57, 57, 57, 57, 57 ] ≡ None
+unfolding adapt adapt_loop after all_basic basics decode digit_char digit_value encode insert integer integer_from
+    is_scalar last_delimiter least pass rounds run smaller start then threshold
+too_large = refl

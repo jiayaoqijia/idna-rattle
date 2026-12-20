@@ -1,0 +1,38 @@
+-- Copyright 2026 The idna-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- The length check of UTS #46, which is step 4 of ToASCII in section 4.2 (https://www.unicode.org/reports/tr46/):
+--
+--   "The length of the domain name, excluding the root label and its dot, is from 1 to 253.
+--    The length of each label is from 1 to 63."
+--
+-- A name is the list of its bytes, and a dot is 46.
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌
+from RattleGenerated.Prelude use None, Some
+from native.Bool use eqb, leb
+from native.List use get_elem?, length, take
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], ◌∷◌
+
+-- Whether a label's length is from 1 to 63.
+abbrev pub label_fits : ℕ → Bool
+label_fits size = leb 1 size && leb size 63
+
+-- Whether every label fits, where the first one has `run` bytes more than the list shows.
+abbrev pub labels_fit : ℕ → List ℕ → Bool
+labels_fit run [] = label_fits run
+labels_fit run (c ∷ rest) = cond (eqb c 46) (label_fits run && labels_fit 0 rest) (labels_fit (run + 1) rest)
+
+-- The check for a name without the root label's dot. The empty name has one label, which is empty, so its length is
+-- not from 1 on.
+abbrev pub fits : List ℕ → Bool
+fits name = leb (length name) 253 && labels_fit 0 name
+
+abbrev pub ends_with_dot : List ℕ → Bool
+ends_with_dot name = elim (get_elem? name (length name - 1)) [ None ↦ false | Some c ↦ eqb c 46 ]
+
+-- The check, where `allowed` says whether the name may end with the root label's dot.
+abbrev pub verify_dns_length : List ℕ → Bool → Bool
+verify_dns_length name allowed =
+    cond (ends_with_dot name) (allowed && fits (take (length name - 1) name)) (fits name)

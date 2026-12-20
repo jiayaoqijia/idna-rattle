@@ -1,0 +1,727 @@
+-- Copyright 2026 The idna-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- What the loops of `punycode.rt` keep, and the steps of the specification that they take.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.idna.specs.Laws use
+    Counted, count, finish, least-counted, pass-counted, round, rounds-done, rounds-round, adapt_loop-end,
+    adapt_loop-next, adapt_loop-same, all_basic-append, basics-basic, integer-basic,
+    integer_from-end, integer_from-next, integer_from-same, last_delimiter-append, threshold-high, threshold-low
+from Rattle.idna.specs.Punycode use
+    Pass, adapt, adapt_loop, after, all_basic, basics, decode, decode_to_string, digit_char, digit_value, encode,
+    insert, integer, integer_from, is_basic, is_scalar, last_delimiter, least, maxint, pass, rounds, run, smaller,
+    start, then, threshold
+from RattleGenerated.Prelude use None, Option, Some
+from native.Bool use eqb, leb, ltb
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, drop_at
+from Rattle.core.specs.Lemmas.Text.Characters use utf8_of_ascii
+from Rattle.core.specs.Text.Utf8 use IsScalar, IsUtf8, encode_all, encode as utf8_encode
+from native.List use drop, drop-length, get_elem?, length, length-append, length-take_of_le, take, take-append-drop
+from native.Nat use div-le_self, mod-le, mod-lt, mul-le-mul
+from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- `adapt`
+
+pub adapt-start : (delta points first halved grown : ℕ) (is_first : Bool)
+    → delta ≤ maxint
+    → first ≡ cond is_first 700 2
+    → halved ≡ delta / first
+    → grown ≡ halved + halved / points
+    → (adapt_loop grown grown 0 ≡ adapt delta points is_first) × (0 + 36 * grown ≤ 309237645312)
+unfolding adapt
+adapt-start delta points first halved grown is_first small a b c =
+    let less : halved / points ≤ halved = div-le_self halved points in
+    (grind only (a, b, c), grind only (a, b, c, less, small))
+
+pub adapt-next : (delta points : ℕ) (is_first : Bool) (now k next more : ℕ)
+    → (adapt_loop now now k ≡ adapt delta points is_first) × (k + 36 * now ≤ 309237645312)
+    → 455 < now
+    → next ≡ now / 35
+    → more ≡ k + 36
+    → (adapt_loop next next more ≡ adapt delta points is_first) × (more + 36 * next ≤ 309237645312)
+adapt-next delta points is_first now k next more kept big a b =
+    (rw (a, b) (sym (adapt_loop-next now k big) ∙ kept.0), omega only (kept.1, big, a, b))
+
+-- ---- `last_delimiter`
+
+pub search-start : (text : List ℕ) (i : ℕ)
+    → i ≡ length text
+    → (i ≤ length text) × (last_delimiter (drop i text) ≡ None)
+unfolding last_delimiter
+search-start text i same = (omega only same, rw (same, drop-length text) refl)
+
+delimiter-here : (c : ℕ) (rest : List ℕ) → last_delimiter rest ≡ None
+    → last_delimiter (c ∷ rest) ≡ cond (eqb c 45) (Some 0) None
+unfolding last_delimiter
+delimiter-here c rest none = rw none refl
+
+pub search-found : (text : List ℕ) (old i c : ℕ)
+    → 1 ≤ old
+    → i ≡ old - 1
+    → get_elem? text i ≡ Some c
+    → c ≡ 45
+    → last_delimiter (drop old text) ≡ None
+    → Some i ≡ last_delimiter text
+search-found text old i c positive before here is none =
+    let next : old ≡ suc i = omega only (positive, before) in
+    let later : last_delimiter (drop (suc i) text) ≡ None = rw (sym next) none in
+    let from : last_delimiter (drop i text) ≡ Some 0 =
+      ap last_delimiter (drop_at text i here) ∙ delimiter-here c (drop (suc i) text) later ∙ grind only is in
+    let inside : i < length text = at_bound text i here in
+    let whole = last_delimiter-append (take i text) (drop i text) 0 from in
+    grind only (whole, take-append-drop i text, length-take_of_le i text (omega only inside))
+
+pub search-next : (text : List ℕ) (old i c : ℕ)
+    → 1 ≤ old
+    → i ≡ old - 1
+    → get_elem? text i ≡ Some c
+    → c ≢ 45
+    → last_delimiter (drop old text) ≡ None
+    → (i ≤ length text) × (last_delimiter (drop i text) ≡ None)
+search-next text old i c positive before here other none =
+    let next : old ≡ suc i = omega only (positive, before) in
+    let later : last_delimiter (drop (suc i) text) ≡ None = rw (sym next) none in
+    let inside : i < length text = at_bound text i here in
+    ( omega only inside
+    , ap last_delimiter (drop_at text i here) ∙ delimiter-here c (drop (suc i) text) later ∙ grind only other )
+
+pub search-end : (text : List ℕ) (i : ℕ) → i ≤ 0 → last_delimiter (drop i text) ≡ None → None ≡ last_delimiter text
+search-end text i low none =
+    let zero_is : i ≡ 0 = omega only low in
+    sym (rw zero_is at none)
+
+-- ---- `least`
+
+-- The smaller of two results.
+abbrev pub join : Option ℕ → Option ℕ → Option ℕ
+join None later = later
+join (Some x) None = Some x
+join (Some x) (Some y) = Some (cond (leb x y) x y)
+
+abbrev pub Scanning : (input : List ℕ) (n : ℕ) (found : Option ℕ) (rest : List ℕ) → Type 0
+Scanning input n found rest =
+    (join found (least n rest) ≡ least n input) × ((m : ℕ) → found ≡ Some m → (n ≤ m) × (m < 4294967296))
+
+pub scan-start : (input it : List ℕ) (n : ℕ) → it ≡ input → Scanning input n None it
+scan-start input it n same = (ap (least n) same, λ m is. absurd (cc is))
+
+join-smaller : (found later : Option ℕ) (c : ℕ) → join (smaller found c) later ≡ join found (smaller later c)
+join-smaller None None c = refl
+join-smaller None (Some y) c = grind
+join-smaller (Some x) None c = refl
+join-smaller (Some x) (Some y) c = grind
+
+pub scan-take : (input it rest : List ℕ) (n c : ℕ) (found : Option ℕ)
+    → Scanning input n found it
+    → it ≡ c ∷ rest
+    → n ≤ c
+    → c < 4294967296
+    → Scanning input n (smaller found c) rest
+unfolding least
+scan-take input it rest n c found kept first more small =
+    let here : least n (c ∷ rest) ≡ smaller (least n rest) c = grind only more in
+    ( join-smaller found (least n rest) c ∙ ap (join found) (sym here ∙ ap (least n) (sym first)) ∙ kept.0
+    , bound found kept.1 )
+  where
+    bound : (found : Option ℕ)
+        → ((m : ℕ) → found ≡ Some m → (n ≤ m) × (m < 4294967296))
+        → (m : ℕ)
+        → smaller found c ≡ Some m
+        → (n ≤ m) × (m < 4294967296)
+    bound None _ m is = (grind only (is, more), grind only (is, small))
+    bound (Some x) known m is =
+        let old = known x refl in
+        (grind only (is, more, old.0), grind only (is, small, old.1))
+
+pub scan-skip : (input it rest : List ℕ) (n c : ℕ) (found : Option ℕ)
+    → Scanning input n found it
+    → it ≡ c ∷ rest
+    → c < n
+    → Scanning input n found rest
+unfolding least
+scan-skip input it rest n c found kept first less =
+    let here : least n (c ∷ rest) ≡ least n rest = grind only less in
+    (ap (join found) (sym here ∙ ap (least n) (sym first)) ∙ kept.0, kept.1)
+
+pub scan-end : (input it : List ℕ) (n : ℕ) (found : Option ℕ) → Scanning input n found it → it ≡ []
+    → found ≡ least n input
+unfolding least
+scan-end input it n found kept empty = nothing found ∙ ap (λ list. join found (least n list)) (sym empty) ∙ kept.0
+  where
+    nothing : (found : Option ℕ) → found ≡ join found None
+    nothing None = refl
+    nothing (Some x) = refl
+
+-- ---- `write_integer`
+
+abbrev pub Writing : (first : List ℕ) (bias delta : ℕ) (out : List ℕ) (q k : ℕ) → Type 0
+Writing first bias delta out q k =
+    (out ++ integer_from q bias k q ≡ first ++ integer bias delta) × (k + 36 * q ≤ 36 + 36 * delta)
+
+pub write-start : (first : List ℕ) (bias delta : ℕ) → Writing first bias delta first delta 36
+unfolding integer
+write-start first bias delta = (refl, omega)
+
+pub write-digit : (k bias q t : ℕ) → t ≡ threshold k bias → t ≤ q → t + (q - t) % (36 - t) < 36
+write-digit k bias q t is more =
+    let high : t ≤ 26 = rw is (threshold-high k bias) in
+    let under : (q - t) % (36 - t) < 36 - t = mod-lt (q - t) {m = 36 - t} (omega only high) in
+    omega only (high, under)
+
+pub write-next : (first : List ℕ) (bias delta : ℕ) (out pushed : List ℕ) (q k t digit next place : ℕ)
+    → Writing first bias delta out q k
+    → t ≡ threshold k bias
+    → t ≤ q
+    → digit ≡ digit_char (t + (q - t) % (36 - t))
+    → pushed ≡ out ++ [ digit ]
+    → next ≡ (q - t) / (36 - t)
+    → place ≡ k + 36
+    → Writing first bias delta pushed next place × (next < q)
+write-next first bias delta out pushed q k t digit next place kept is more digit_is pushed_is next_is place_is =
+    let low : 1 ≤ t = rw is (threshold-low k bias) in
+    let under : (q - t) / (36 - t) ≤ q - t = div-le_self (q - t) (36 - t) in
+    let unfolded = integer_from-next bias k q (rw (sym is) more) in
+    let whole : pushed ++ integer_from next bias place next ≡ out ++ integer_from q bias k q =
+      rw (pushed_is, digit_is, next_is, place_is, is)
+        (append_assoc out [ digit_char (threshold k bias + (q - threshold k bias) % (36 - threshold k bias)) ] _
+          ∙ ap (λ list. out ++ list) (sym unfolded)) in
+    ( (whole ∙ kept.0, omega only (kept.1, under, low, more, next_is, place_is))
+    , omega only (under, low, more, next_is) )
+
+pub write-last-digit : (k bias q t : ℕ) → t ≡ threshold k bias → q < t → q < 36
+write-last-digit k bias q t is less = omega only (less, is, threshold-high k bias)
+
+pub write-end : (first : List ℕ) (bias delta : ℕ) (out pushed : List ℕ) (q k t digit : ℕ)
+    → Writing first bias delta out q k
+    → t ≡ threshold k bias
+    → q < t
+    → digit ≡ digit_char q
+    → pushed ≡ out ++ [ digit ]
+    → pushed ≡ first ++ integer bias delta
+write-end first bias delta out pushed q k t digit kept is less digit_is pushed_is =
+    rw (pushed_is, digit_is) (ap (λ list. out ++ list) (sym (integer_from-end bias k q (rw (sym is) less))) ∙ kept.0)
+
+-- ---- `decode`
+
+pub decode-whole : (text front : List ℕ) → last_delimiter text ≡ None → front ≡ take 0 text
+    → start front text ≡ decode text
+unfolding decode
+decode-whole text front none is = rw (none, is) refl
+
+pub decode-first : (text front : List ℕ) (place : ℕ)
+    → last_delimiter text ≡ Some place
+    → place ≡ 0
+    → front ≡ take 0 text
+    → start front text ≡ decode text
+unfolding decode
+decode-first text front place found first is = rw (found, is, first) refl
+
+pub decode-split : (text front back : List ℕ) (place : ℕ)
+    → last_delimiter text ≡ Some place
+    → place ≢ 0
+    → front ≡ take place text
+    → back ≡ drop (place + 1) text
+    → start front back ≡ decode text
+unfolding decode
+decode-split text front back place found later front_is back_is =
+    let test : eqb place 0 ≡ false = grind only later in
+    rw (found, front_is, back_is, test) refl
+
+pub decode-none : (text : List ℕ) → decode text ≡ None → None ≡ decode_to_string text
+unfolding decode_to_string
+decode-none text none = rw none refl
+
+pub push-next : (all text pushed it rest : List ℕ) (c : ℕ)
+    → text ++ encode_all it ≡ encode_all all
+    → it ≡ c ∷ rest
+    → pushed ≡ text ++ utf8_encode c
+    → pushed ++ encode_all rest ≡ encode_all all
+push-next all text pushed it rest c kept first is =
+    rw is (append_assoc text (utf8_encode c) (encode_all rest) ∙ ap (λ list. text ++ encode_all list) (sym first)
+      ∙ kept)
+
+pub push-end : (input all text it : List ℕ)
+    → text ++ encode_all it ≡ encode_all all
+    → it ≡ []
+    → decode input ≡ Some all
+    → Some text ≡ decode_to_string input
+unfolding decode_to_string
+push-end input all text it kept empty is =
+    let whole : text ≡ encode_all all =
+      sym (append-nil text) ∙ ap (λ list. text ++ encode_all list) (sym empty) ∙ kept in
+    rw (is, whole) refl
+
+-- ---- `start`
+
+-- The main loop of the decoder is at a state from which the specification gives the same as from the first.
+abbrev pub Running : (basic digits : List ℕ) (n : ℕ) (out : List ℕ) (bias old_i i k w : ℕ) (rest : List ℕ) → Type 0
+Running basic digits n out bias old_i i k w rest =
+    (run n out bias old_i i k w rest ≡ start basic digits)
+    × (i ≤ 4294967296)
+    × (old_i ≤ i)
+    × (1 ≤ w)
+    × (w ≤ maxint)
+    × (k ≤ 36 * w)
+    × (bias < 1099511627776)
+    × (n ≤ maxint)
+
+scalar-test : (c : ℕ) → IsScalar c → is_scalar c ≡ true
+scalar-test c is = grind
+
+other-test : (c : ℕ) → ¬ (IsScalar c) → is_scalar c ≡ false
+other-test c other = grind
+
+pub digit-small : (c digit : ℕ) → digit_value c ≡ Some digit → digit < 36
+unfolding digit_value
+digit-small c digit is = grind
+
+pub copy-start : (basic out it : List ℕ) → out ≡ [] → it ≡ basic → (out ++ it ≡ basic) × (all_basic out ≡ true)
+unfolding all_basic
+copy-start basic out it empty same = (rw (empty, same) refl, rw empty refl)
+
+pub copy-bad : (basic digits out it rest : List ℕ) (byte : ℕ)
+    → out ++ it ≡ basic
+    → it ≡ byte ∷ rest
+    → 128 ≤ byte
+    → None ≡ start basic digits
+unfolding start all_basic
+copy-bad basic digits out it rest byte whole first big =
+    grind only (whole, first, big, all_basic-append out (byte ∷ rest))
+
+pub copy-next : (basic out it rest pushed : List ℕ) (byte : ℕ)
+    → (out ++ it ≡ basic) × (all_basic out ≡ true)
+    → it ≡ byte ∷ rest
+    → byte < 128
+    → pushed ≡ out ++ [ byte ]
+    → (pushed ++ rest ≡ basic) × (all_basic pushed ≡ true)
+unfolding all_basic
+copy-next basic out it rest pushed byte kept first small is =
+    ( rw is (append_assoc out [ byte ] rest ∙ ap (λ list. out ++ list) (sym first) ∙ kept.0)
+    , grind only (is, small, kept.1, all_basic-append out [ byte ]) )
+
+pub digits-start : (basic digits out it rest : List ℕ)
+    → (out ++ it ≡ basic) × (all_basic out ≡ true)
+    → it ≡ []
+    → rest ≡ digits
+    → Running basic digits 128 out 72 0 0 36 1 rest
+unfolding start
+digits-start basic digits out it rest kept empty same =
+    let whole : out ≡ basic = sym (append-nil out) ∙ ap (λ list. out ++ list) (sym empty) ∙ kept.0 in
+    (grind only (whole, same, kept.1), omega, omega, omega, omega, omega, omega, omega)
+
+pub digits-bad : (basic digits : List ℕ) (n : ℕ) (out : List ℕ) (bias old_i i k w : ℕ) (it rest : List ℕ) (c : ℕ)
+    → Running basic digits n out bias old_i i k w it
+    → it ≡ c ∷ rest
+    → digit_value c ≡ None
+    → None ≡ start basic digits
+unfolding run
+digits-bad basic digits n out bias old_i i k w it rest c kept first bad =
+    let stops : run n out bias old_i i k w (c ∷ rest) ≡ None = rw bad refl in
+    sym stops ∙ ap (run n out bias old_i i k w) (sym first) ∙ kept.0
+
+pub digits-large : (basic digits : List ℕ) (n : ℕ) (out : List ℕ) (bias old_i i k w : ℕ) (it rest : List ℕ)
+    (c digit next : ℕ)
+    → Running basic digits n out bias old_i i k w it
+    → it ≡ c ∷ rest
+    → digit_value c ≡ Some digit
+    → next ≡ i + digit * w
+    → maxint < next
+    → None ≡ start basic digits
+unfolding run
+digits-large basic digits n out bias old_i i k w it rest c digit next kept first is sum big =
+    let stops : run n out bias old_i i k w (c ∷ rest) ≡ None = rw is (grind only (sum, big)) in
+    sym stops ∙ ap (run n out bias old_i i k w) (sym first) ∙ kept.0
+
+pub digits-wild : (basic digits : List ℕ) (n : ℕ) (out : List ℕ) (bias old_i i k w : ℕ) (it rest : List ℕ)
+    (c digit next points code : ℕ)
+    → Running basic digits n out bias old_i i k w it
+    → it ≡ c ∷ rest
+    → digit_value c ≡ Some digit
+    → next ≡ i + digit * w
+    → next ≤ maxint
+    → digit < threshold k bias
+    → points ≡ length out + 1
+    → code ≡ n + next / points
+    → is_scalar code ≡ false
+    → None ≡ start basic digits
+unfolding run
+digits-wild basic digits n out bias old_i i k w it rest c digit next points code kept first is sum fits ends
+  count place wild =
+    let stops : run n out bias old_i i k w (c ∷ rest) ≡ None =
+      rw is (grind only (sum, fits, ends, count, place, wild)) in
+    sym stops ∙ ap (run n out bias old_i i k w) (sym first) ∙ kept.0
+
+pub digits-heavy : (basic digits : List ℕ) (n : ℕ) (out : List ℕ) (bias old_i i k w : ℕ) (it rest : List ℕ)
+    (c digit next t weight : ℕ)
+    → Running basic digits n out bias old_i i k w it
+    → it ≡ c ∷ rest
+    → digit_value c ≡ Some digit
+    → next ≡ i + digit * w
+    → next ≤ maxint
+    → t ≡ threshold k bias
+    → t ≤ digit
+    → weight ≡ w * (36 - t)
+    → maxint < weight
+    → None ≡ start basic digits
+unfolding run
+digits-heavy basic digits n out bias old_i i k w it rest c digit next t weight kept first is sum fits at more
+  product big =
+    let stops : run n out bias old_i i k w (c ∷ rest) ≡ None =
+      rw is (grind only (sum, fits, at, more, product, big)) in
+    sym stops ∙ ap (run n out bias old_i i k w) (sym first) ∙ kept.0
+
+pub digits-more : (basic digits : List ℕ) (n : ℕ) (out : List ℕ) (bias old_i i k w : ℕ) (it rest : List ℕ)
+    (c digit next t weight place : ℕ)
+    → Running basic digits n out bias old_i i k w it
+    → it ≡ c ∷ rest
+    → digit_value c ≡ Some digit
+    → next ≡ i + digit * w
+    → next ≤ maxint
+    → t ≡ threshold k bias
+    → t ≤ digit
+    → weight ≡ w * (36 - t)
+    → weight ≤ maxint
+    → place ≡ k + 36
+    → Running basic digits n out bias old_i next place weight rest
+unfolding run
+digits-more basic digits n out bias old_i i k w it rest c digit next t weight place kept first is sum fits at
+  more product small step =
+    let goes : run n out bias old_i i k w (c ∷ rest) ≡ run n out bias old_i next place weight rest =
+      rw is (grind only (sum, fits, at, more, product, small, step)) in
+    let high : t ≤ 26 = rw at (threshold-high k bias) in
+    let grows : w * 10 ≤ w * (36 - t) = mul-le-mul {n₁ = w} {m₁ = 10} {n₂ = w} {m₂ = 36 - t} omega (omega only high) in
+    ( sym goes ∙ ap (run n out bias old_i i k w) (sym first) ∙ kept.0
+    , omega only fits
+    , omega only (sum, kept.2)
+    , omega only (grows, product, kept.3)
+    , small
+    , omega only (grows, product, kept.3, kept.5, step)
+    , kept.6
+    , kept.7 )
+
+pub digits-insert : (basic digits : List ℕ) (n : ℕ) (out : List ℕ) (bias old_i i k w : ℕ) (it rest : List ℕ)
+    (c digit next points code at tuned after : ℕ) (longer : List ℕ)
+    → Running basic digits n out bias old_i i k w it
+    → it ≡ c ∷ rest
+    → digit_value c ≡ Some digit
+    → next ≡ i + digit * w
+    → next ≤ maxint
+    → digit < threshold k bias
+    → points ≡ length out + 1
+    → code ≡ n + next / points
+    → at ≡ next % points
+    → code ≤ maxint
+    → IsScalar code
+    → longer ≡ take at out ++ code ∷ drop at out
+    → (tuned ≡ adapt (next - old_i) points (eqb old_i 0)) × (tuned < 1099511627776)
+    → after ≡ at + 1
+    → Running basic digits code longer tuned after after 36 1 rest
+unfolding run
+digits-insert basic digits n out bias old_i i k w it rest c digit next points code at tuned after longer kept
+  first is sum fits ends count value place small scalar inserted bias_is step =
+    let test : is_scalar code ≡ true = scalar-test code scalar in
+    let goes : run n out bias old_i i k w (c ∷ rest) ≡ run code longer tuned after after 36 1 rest =
+      rw is (grind only (sum, fits, ends, count, value, place, test, inserted, bias_is.0, step)) in
+    let under : next % points ≤ next = mod-le next points in
+    ( sym goes ∙ ap (run n out bias old_i i k w) (sym first) ∙ kept.0
+    , omega only (step, place, under, fits)
+    , omega
+    , omega
+    , omega
+    , omega
+    , bias_is.1
+    , small )
+
+pub digits-cut : (basic digits : List ℕ) (n : ℕ) (out : List ℕ) (bias old_i i k w : ℕ) (it : List ℕ)
+    → Running basic digits n out bias old_i i k w it
+    → it ≡ []
+    → k ≢ 36
+    → None ≡ start basic digits
+unfolding run
+digits-cut basic digits n out bias old_i i k w it kept empty other =
+    let stops : run n out bias old_i i k w [] ≡ None = grind only other in
+    sym stops ∙ ap (run n out bias old_i i k w) (sym empty) ∙ kept.0
+
+pub digits-end : (basic digits : List ℕ) (n : ℕ) (out : List ℕ) (bias old_i i k w : ℕ) (it : List ℕ)
+    → Running basic digits n out bias old_i i k w it
+    → it ≡ []
+    → k ≡ 36
+    → Some out ≡ start basic digits
+unfolding run
+digits-end basic digits n out bias old_i i k w it kept empty same =
+    let stops : run n out bias old_i i k w [] ≡ Some out = grind only same in
+    sym stops ∙ ap (run n out bias old_i i k w) (sym empty) ∙ kept.0
+
+pub product-small : (digit w : ℕ) → digit < 36 → w ≤ maxint → digit * w ≤ 36 * 4294967295
+product-small digit w small fits = mul-le-mul {n₁ = digit} {m₁ = w} {n₂ = 36} {m₂ = 4294967295} (omega only small) fits
+
+-- ---- `encode`
+
+-- What `encode` is to give, once the input is known to be short enough.
+abbrev pub target : List ℕ → Option (List ℕ)
+target input =
+    then (basics input ++ cond (ltb 0 (length (basics input))) [ 45 ] [])
+      (rounds (length input) input (length (basics input)) 128 0 72 (length (basics input)))
+
+pub encode-long : (input : List ℕ) → maxint < length input → None ≡ encode input
+unfolding encode
+encode-long input long = grind only long
+
+encode-target : (input : List ℕ) → length input ≤ maxint → target input ≡ encode input
+unfolding encode
+encode-target input short =
+    let test : ltb maxint (length input) ≡ false = grind only short in
+    rw test refl
+
+abbrev pub Copying : (input output : List ℕ) (basic : ℕ) (rest : List ℕ) → Type 0
+Copying input output basic rest =
+    (output ++ basics rest ≡ basics input) × (basic ≡ length output) × (basic + length rest ≤ length input)
+
+pub copying-start : (input output it : List ℕ) → output ≡ [] → it ≡ input → Copying input output 0 it
+copying-start input output it empty same = (rw (empty, same) refl, rw empty refl, grind only same)
+
+pub copying-basic : (input output pushed it rest : List ℕ) (basic c more : ℕ)
+    → Copying input output basic it
+    → it ≡ c ∷ rest
+    → c < 128
+    → pushed ≡ output ++ [ c ]
+    → more ≡ basic + 1
+    → Copying input pushed more rest
+unfolding basics
+copying-basic input output pushed it rest basic c more kept first small pushed_is more_is =
+    let here : basics (c ∷ rest) ≡ c ∷ basics rest = grind only small in
+    ( rw pushed_is
+        (append_assoc output [ c ] (basics rest)
+          ∙ ap (λ list. output ++ list) (sym here ∙ ap basics (sym first))
+          ∙ kept.0)
+    , grind only (pushed_is, more_is, kept.1, length-append output [ c ])
+    , grind only (more_is, kept.2, first) )
+
+pub copying-other : (input output it rest : List ℕ) (basic c : ℕ)
+    → Copying input output basic it
+    → it ≡ c ∷ rest
+    → 128 ≤ c
+    → Copying input output basic rest
+unfolding basics
+copying-other input output it rest basic c kept first large =
+    let here : basics (c ∷ rest) ≡ basics rest = grind only large in
+    (ap (λ list. output ++ list) (sym here ∙ ap basics (sym first)) ∙ kept.0, kept.1, grind only (kept.2, first))
+
+abbrev pub Rounding : (input output : List ℕ) (n delta bias h : ℕ) → Type 0
+Rounding input output n delta bias h =
+    (then output (rounds (length input) input (length (basics input)) n delta bias h) ≡ target input)
+    × (delta ≤ maxint + 1)
+    × (bias < 1099511627776)
+    × (n ≤ 4294967296)
+    × (all_basic output ≡ true)
+
+pub rounding-start : (input output it : List ℕ) (basic : ℕ) (marked : List ℕ)
+    → Copying input output basic it
+    → it ≡ []
+    → marked ≡ output ++ cond (ltb 0 basic) [ 45 ] []
+    → Rounding input marked 128 0 72 basic × (basic ≡ length (basics input))
+unfolding basics all_basic
+rounding-start input output it basic marked kept empty marked_is =
+    let whole : output ≡ basics input =
+      sym (append-nil output) ∙ ap (λ list. output ++ basics list) (sym empty) ∙ kept.0 in
+    let count : basic ≡ length (basics input) = kept.1 ∙ ap length whole in
+    let same : marked ≡ basics input ++ cond (ltb 0 (length (basics input))) [ 45 ] [] =
+      marked_is ∙ rw (whole, count) refl in
+    ( ( rw (same, count) refl
+      , omega
+      , omega
+      , omega
+      , rw same
+          (all_basic-append (basics input) (cond (ltb 0 (length (basics input))) [ 45 ] [])
+            ∙ grind only (basics-basic input)) )
+    , count )
+
+-- What is left to do after a pass.
+abbrev pub rest_of : (input output : List ℕ) (n : ℕ) → Option Pass → Option (List ℕ)
+rest_of input output n end =
+    then output (finish (rounds (length input) input (length (basics input))) n end)
+
+abbrev pub Passing : (input output : List ℕ) (n delta bias h : ℕ) (rest : List ℕ) → Type 0
+Passing input output n delta bias h rest =
+    (rest_of input output n (pass n (length (basics input)) delta bias h rest) ≡ target input)
+    × (delta ≤ maxint)
+    × (bias < 1099511627776)
+    × (n < 4294967296)
+    × (h + length rest ≤ 2 * length input)
+    × (all_basic output ≡ true)
+
+pub rounding-none : (input output : List ℕ) (n delta bias h : ℕ)
+    → Rounding input output n delta bias h
+    → h < length input
+    → length input ≤ maxint
+    → least n input ≡ None
+    → None ≡ encode input
+rounding-none input output n delta bias h kept more short none =
+    let b = length (basics input) in
+    let stops : rounds (length input) input b n delta bias h ≡ None =
+      rounds-round input b n delta bias h more ∙ rw none refl in
+    sym (ap (then output) stops) ∙ kept.0 ∙ encode-target input short
+
+pub rounding-large : (input output : List ℕ) (n delta bias h m grown : ℕ)
+    → Rounding input output n delta bias h
+    → h < length input
+    → length input ≤ maxint
+    → least n input ≡ Some m
+    → maxint < delta + (m - n) * (h + 1)
+    → None ≡ encode input
+rounding-large input output n delta bias h m grown kept more short found large =
+    let b = length (basics input) in
+    let test : ltb maxint (delta + (m - n) * (h + 1)) ≡ true = grind only large in
+    let stops : rounds (length input) input b n delta bias h ≡ None =
+      rounds-round input b n delta bias h more ∙ rw (found, test) refl in
+    sym (ap (then output) stops) ∙ kept.0 ∙ encode-target input short
+
+pub step-small : (m n h : ℕ) → m < 4294967296 → h < 4294967296 → (m - n) * (h + 1) ≤ 4294967296 * 4294967296
+step-small m n h small short =
+    mul-le-mul {n₁ = m - n} {m₁ = h + 1} {n₂ = 4294967296} {m₂ = 4294967296} (omega only small) (omega only short)
+
+pub passing-start : (input output it : List ℕ) (n delta bias h m grown : ℕ)
+    → Rounding input output n delta bias h
+    → h < length input
+    → least n input ≡ Some m
+    → m < 4294967296
+    → grown ≡ delta + (m - n) * (h + 1)
+    → grown ≤ maxint
+    → it ≡ input
+    → Passing input output m grown bias h it
+passing-start input output it n delta bias h m grown kept more found small grown_is fits same =
+    let b = length (basics input) in
+    let test : ltb maxint (delta + (m - n) * (h + 1)) ≡ false = grind only (grown_is, fits) in
+    let goes : rounds (length input) input b n delta bias h
+        ≡ finish (rounds (length input) input b) m (pass m b grown bias h it) =
+      rounds-round input b n delta bias h more ∙ rw (found, test, grown_is, same) refl in
+    (sym (ap (then output) goes) ∙ kept.0, fits, kept.2, small, grind only (same, more), kept.4)
+
+pub passing-overflow : (input output it rest : List ℕ) (n delta bias h c : ℕ)
+    → Passing input output n delta bias h it
+    → it ≡ c ∷ rest
+    → c < n
+    → maxint ≤ delta
+    → length input ≤ maxint
+    → None ≡ encode input
+unfolding pass
+passing-overflow input output it rest n delta bias h c kept first less large short =
+    let b = length (basics input) in
+    let stops : pass n b delta bias h (c ∷ rest) ≡ None = grind only (less, large) in
+    sym (ap (λ end. rest_of input output n end) (ap (pass n b delta bias h) first ∙ stops))
+    ∙ kept.0
+    ∙ encode-target input short
+
+pub passing-less : (input output it rest : List ℕ) (n delta bias h c more : ℕ)
+    → Passing input output n delta bias h it
+    → it ≡ c ∷ rest
+    → c < n
+    → delta < maxint
+    → more ≡ delta + 1
+    → Passing input output n more bias h rest
+unfolding pass
+passing-less input output it rest n delta bias h c more kept first less small more_is =
+    let b = length (basics input) in
+    let goes : pass n b delta bias h (c ∷ rest) ≡ pass n b more bias h rest = grind only (less, small, more_is) in
+    ( sym (ap (λ end. rest_of input output n end) (ap (pass n b delta bias h) first ∙ goes)) ∙ kept.0
+    , omega only (small, more_is)
+    , kept.2
+    , kept.3
+    , grind only (kept.4, first)
+    , kept.5 )
+
+pub passing-greater : (input output it rest : List ℕ) (n delta bias h c : ℕ)
+    → Passing input output n delta bias h it
+    → it ≡ c ∷ rest
+    → n ≤ c
+    → c ≢ n
+    → Passing input output n delta bias h rest
+unfolding pass
+passing-greater input output it rest n delta bias h c kept first more other =
+    let b = length (basics input) in
+    let goes : pass n b delta bias h (c ∷ rest) ≡ pass n b delta bias h rest = grind only (more, other) in
+    ( sym (ap (λ end. rest_of input output n end) (ap (pass n b delta bias h) first ∙ goes)) ∙ kept.0
+    , kept.1
+    , kept.2
+    , kept.3
+    , grind only (kept.4, first)
+    , kept.5 )
+
+then-then : (front back : List ℕ) (more : Option (List ℕ)) → then front (then back more) ≡ then (front ++ back) more
+then-then front back None = refl
+then-then front back (Some more) = ap Some (sym (append_assoc front back more))
+
+finish-after : (next : ℕ → ℕ → ℕ → ℕ → Option (List ℕ)) (n : ℕ) (output written : List ℕ) (end : Option Pass)
+    → then output (finish next n (after written end)) ≡ then (output ++ written) (finish next n end)
+finish-after next n output written None = refl
+finish-after next n output written (Some end) =
+    ap (then output) (sym (then-then written end.digits (next (n + 1) (end.delta + 1) end.bias end.h)))
+    ∙ then-then output written (then end.digits (next (n + 1) (end.delta + 1) end.bias end.h))
+
+pub passing-equal : (input output written it rest : List ℕ) (n delta bias h c tuned more : ℕ) (basic : ℕ)
+    → Passing input output n delta bias h it
+    → it ≡ c ∷ rest
+    → c ≡ n
+    → basic ≡ length (basics input)
+    → written ≡ output ++ integer bias delta
+    → (tuned ≡ adapt delta (h + 1) (eqb h basic)) × (tuned < 1099511627776)
+    → more ≡ h + 1
+    → Passing input written n 0 tuned more rest
+unfolding pass
+passing-equal input output written it rest n delta bias h c tuned more basic kept first same basic_is written_is
+  tuned_is more_is =
+    let b = length (basics input) in
+    let goes : pass n b delta bias h (c ∷ rest) ≡ after (integer bias delta) (pass n b 0 tuned more rest) =
+      grind only (same, basic_is, tuned_is.0, more_is) in
+    ( rw written_is
+        (sym
+          (ap (λ end. rest_of input output n end) (ap (pass n b delta bias h) first ∙ goes)
+            ∙ finish-after (rounds (length input) input b) n output (integer bias delta) (pass n b 0 tuned more rest))
+          ∙ kept.0)
+    , omega
+    , tuned_is.1
+    , kept.3
+    , grind only (kept.4, first, more_is)
+    , rw written_is (all_basic-append output (integer bias delta) ∙ grind only (kept.5, integer-basic bias delta)) )
+
+then-nothing : (more : Option (List ℕ)) → then [] more ≡ more
+then-nothing None = refl
+then-nothing (Some more) = refl
+
+pub rounding-next : (input output it : List ℕ) (n delta bias h after more : ℕ)
+    → Passing input output n delta bias h it
+    → it ≡ []
+    → after ≡ n + 1
+    → more ≡ delta + 1
+    → Rounding input output after more bias h
+unfolding pass
+rounding-next input output it n delta bias h after more kept empty after_is more_is =
+    let b = length (basics input) in
+    let next = rounds (length input) input b in
+    let goes : rest_of input output n (pass n b delta bias h it) ≡ then output (next after more bias h) =
+      rw (empty, after_is, more_is) (ap (then output) (then-nothing (next (n + 1) (delta + 1) bias h))) in
+    (sym goes ∙ kept.0, omega only (kept.1, more_is), kept.2, omega only (kept.3, after_is), kept.5)
+
+pub rounding-end : (input output : List ℕ) (n delta bias h : ℕ)
+    → Rounding input output n delta bias h
+    → length input ≤ h
+    → length input ≤ maxint
+    → Some output ≡ encode input
+rounding-end input output n delta bias h kept done short =
+    let b = length (basics input) in
+    let stops : rounds (length input) input b n delta bias h ≡ Some [] =
+      rounds-done (length input) input b n delta bias h done in
+    ap Some (sym (append-nil output)) ∙ sym (ap (then output) stops) ∙ kept.0 ∙ encode-target input short
+
+basic-at : (text : List ℕ) → all_basic text ≡ true → (i byte : ℕ) → get_elem? text i ≡ Some byte → byte < 128
+unfolding all_basic
+basic-at [] _ i byte at = absurd (grind only at)
+basic-at (c ∷ rest) all zero byte at = grind only (all, at)
+basic-at (c ∷ rest) all (suc i) byte at = basic-at rest (grind only all) i byte at
+
+pub basic-utf8 : (text : List ℕ) → all_basic text ≡ true → IsUtf8 text
+basic-utf8 text all = utf8_of_ascii text (λ i byte _ at. basic-at text all i byte at)

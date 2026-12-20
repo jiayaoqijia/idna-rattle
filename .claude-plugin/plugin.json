@@ -1,0 +1,12 @@
+{
+  "name": "idna-rattle",
+  "version": "0.1.0",
+  "description": "Use idna-rattle, proved Punycode (RFC 3492) for Rattle with the interface of the Rust crate idna: the exact text, the exact code points, and every overflow as a contract.",
+  "author": {
+    "name": "jiayaoqijia",
+    "url": "https://github.com/jiayaoqijia"
+  },
+  "license": "GPL-3.0-only",
+  "homepage": "https://github.com/jiayaoqijia/idna-rattle",
+  "repository": "https://github.com/jiayaoqijia/idna-rattle"
+}

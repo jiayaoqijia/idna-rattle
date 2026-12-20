@@ -1,0 +1,30 @@
+-- Copyright 2026 The idna-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.example.crate.needs use there_and_back-returns-goal
+from Rattle.idna.specs.Punycode use decode
+from Rattle.idna.specs.Roundtrip use encode-decodes
+from RattleGenerated.Prelude use None, Some
+from std.List use List
+from std.Logic use inl, inr
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
+
+pub ruleset default_tactic = (auto)
+
+pub there_and_back-returns {𝓁} : there_and_back-returns-goal {𝓁}
+there_and_back-returns known back is =
+    elim known.match-encode.branch [
+      | inl way ↦ absurd (cc (sym way.value-is ∙ is))
+      | inr way ↦
+        let encoded = sym known.encode.ensures.value ∙ way.in-Some.is in
+        let same = way.as_str.ensures in
+        let decoded = way.decode.ensures.value in
+        let text = way.in-Some.field-0 in
+        let read : decode text ≡ Some back = ap decode (sym same.value) ∙ sym decoded ∙ sym way.value-is ∙ is in
+        encode-decodes known.args.input.now text back encoded read
+    ]

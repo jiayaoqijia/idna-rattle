@@ -1,0 +1,16 @@
+-- Copyright 2026 The idna-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- `encode_str` reads the characters of a text with the library's iterator.
+from RattleGenerated.Prelude use ThisTarget
+mod Text {𝓁} ⦃this_target : ThisTarget⦄ where
+
+from Rattle.alloc.specs.Lemmas.Collecting {𝓁} use with_iterators
+use Rattle.idna.crate.needs {𝓁} as needs
+from Rattle.idna.specs.Punycode use encode_str
+
+pub punycode-encode_str-returns : needs.punycode-encode_str-returns-goal
+unfolding encode_str
+punycode-encode_str-returns known =
+    grind (with_iterators, known.encode.ensures.value, known.deref.ensures.value, known.chars.ensures.same,
+      known.collect-characters.ensures.value)

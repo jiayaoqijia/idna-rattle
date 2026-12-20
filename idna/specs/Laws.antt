@@ -1,0 +1,345 @@
+-- Copyright 2026 The idna-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- What follows from `Punycode.antt` about its parts: the bounds of the recursions are enough, and the digits are
+-- ASCII.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.idna.specs.Punycode use
+    Pass, adapt, adapt_loop, after, all_basic, basics, digit_char, digit_value, integer, integer_from, is_basic,
+    last_delimiter, least, maxint, pass, rounds, smaller, then, threshold
+from RattleGenerated.Prelude use None, Option, Some, ⊤
+from native.Bool use eqb, leb, ltb
+from native.List use drop, get_elem?, length, take
+from native.Nat use div-le_self
+from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- Thresholds and digits
+
+pub threshold-low : (k bias : ℕ) → 1 ≤ threshold k bias
+unfolding threshold
+threshold-low k bias = grind
+
+pub threshold-high : (k bias : ℕ) → threshold k bias ≤ 26
+unfolding threshold
+threshold-high k bias = grind
+
+pub digit-back : (v : ℕ) → v < 36 → digit_value (digit_char v) ≡ Some v
+unfolding digit_value digit_char
+digit-back v small = grind
+
+pub digit-basic : (v : ℕ) → v < 36 → digit_char v < 128
+unfolding digit_char
+digit-basic v small = grind
+
+-- A digit is never the delimiter.
+pub digit-plain : (v : ℕ) → v < 36 → digit_char v ≢ 45
+unfolding digit_char
+digit-plain v small = grind
+
+-- ---- The bias: any bound from `delta` on gives the same
+
+pub adapt_loop-same : (f g delta k : ℕ) → delta ≤ f → delta ≤ g → adapt_loop f delta k ≡ adapt_loop g delta k
+unfolding adapt_loop
+adapt_loop-same zero zero delta k _ _ = refl
+adapt_loop-same zero (suc g) delta k small _ = grind
+adapt_loop-same (suc f) zero delta k _ small = grind
+adapt_loop-same (suc f) (suc g) delta k a b =
+    let less : delta / 35 ≤ f = omega in
+    let also : delta / 35 ≤ g = omega in
+    ap (λ it. cond (ltb 455 delta) it (k + (36 * delta) / (delta + 38)))
+      (adapt_loop-same f g (delta / 35) (k + 36) less also)
+
+pub adapt_loop-next : (delta k : ℕ) → 455 < delta
+    → adapt_loop delta delta k ≡ adapt_loop (delta / 35) (delta / 35) (k + 36)
+unfolding adapt_loop
+adapt_loop-next zero k big = absurd omega
+adapt_loop-next (suc f) k big =
+    let less : suc f / 35 ≤ f = omega in
+    grind (adapt_loop-same f (suc f / 35) (suc f / 35) (k + 36) less omega)
+
+pub adapt_loop-end : (delta k : ℕ) → delta ≤ 455 → adapt_loop delta delta k ≡ k + (36 * delta) / (delta + 38)
+unfolding adapt_loop
+adapt_loop-end zero k _ = refl
+adapt_loop-end (suc f) k small = grind
+
+-- ---- An integer: any bound from `q` on gives the same
+
+pub integer_from-same : (f g bias k q : ℕ) → q ≤ f → q ≤ g → integer_from f bias k q ≡ integer_from g bias k q
+unfolding integer_from
+integer_from-same zero zero bias k q _ _ = refl
+integer_from-same zero (suc g) bias k q a _ = grind (threshold-low k bias)
+integer_from-same (suc f) zero bias k q _ b = grind (threshold-low k bias)
+integer_from-same (suc f) (suc g) bias k q a b =
+    let t = threshold k bias in
+    let next = (q - t) / (36 - t) in
+    let small : next ≤ q - t = div-le_self (q - t) (36 - t) in
+    let low : 1 ≤ t = threshold-low k bias in
+    let less : next ≤ f = omega only (small, low, a) in
+    let also : next ≤ g = omega only (small, low, b) in
+    ap (λ it. cond (ltb q t) [ digit_char q ] (digit_char (t + (q - t) % (36 - t)) ∷ it))
+      (integer_from-same f g bias (k + 36) next less also)
+
+pub integer_from-next : (bias k q : ℕ)
+    → threshold k bias ≤ q
+    → integer_from q bias k q
+      ≡ digit_char (threshold k bias + (q - threshold k bias) % (36 - threshold k bias))
+        ∷ integer_from ((q - threshold k bias) / (36 - threshold k bias)) bias (k + 36)
+          ((q - threshold k bias) / (36 - threshold k bias))
+unfolding integer_from
+integer_from-next bias k zero more = absurd (omega only (more, threshold-low k bias))
+integer_from-next bias k (suc f) more =
+    let t = threshold k bias in
+    let next = (suc f - t) / (36 - t) in
+    let small : next ≤ suc f - t = div-le_self (suc f - t) (36 - t) in
+    let low : 1 ≤ t = threshold-low k bias in
+    let less : next ≤ f = omega only (small, low) in
+    grind only (more, integer_from-same f next bias (k + 36) next less omega)
+
+pub integer_from-end : (bias k q : ℕ) → q < threshold k bias → integer_from q bias k q ≡ [ digit_char q ]
+unfolding integer_from
+integer_from-end bias k zero _ = refl
+integer_from-end bias k (suc f) less = grind
+
+-- ---- Basic code points
+
+pub all_basic-append : (front back : List ℕ) → all_basic (front ++ back) ≡ (all_basic front && all_basic back)
+unfolding all_basic
+all_basic-append [] back = refl
+all_basic-append (c ∷ front) back = grind (all_basic-append front back)
+
+pub basics-basic : (input : List ℕ) → all_basic (basics input) ≡ true
+unfolding all_basic basics
+basics-basic [] = refl
+basics-basic (c ∷ rest) = grind (basics-basic rest)
+
+pub integer_from-basic : (f bias k q : ℕ) → q ≤ f → all_basic (integer_from f bias k q) ≡ true
+unfolding integer_from all_basic
+integer_from-basic zero bias k q small = grind (digit-basic q (omega only small))
+integer_from-basic (suc f) bias k q small =
+    let t = threshold k bias in
+    let next = (q - t) / (36 - t) in
+    let fits : next ≤ q - t = div-le_self (q - t) (36 - t) in
+    let low : 1 ≤ t = threshold-low k bias in
+    let high : t ≤ 26 = threshold-high k bias in
+    let less : next ≤ f = omega only (fits, low, small) in
+    let digit : (t ≤ q) → digit_char (t + (q - t) % (36 - t)) < 128 =
+      λ more. digit-basic (t + (q - t) % (36 - t)) (grind only (more, low, high)) in
+    let last : (q < t) → digit_char q < 128 = λ under. digit-basic q (omega only (under, high)) in
+    grind only (integer_from-basic f bias (k + 36) next less, digit, last)
+
+pub integer-basic : (bias delta : ℕ) → all_basic (integer bias delta) ≡ true
+unfolding integer
+integer-basic bias delta = integer_from-basic delta bias 36 delta omega
+
+-- ---- The last delimiter
+
+pub last_delimiter-append : (front back : List ℕ) (place : ℕ)
+    → last_delimiter back ≡ Some place
+    → last_delimiter (front ++ back) ≡ Some (length front + place)
+unfolding last_delimiter
+last_delimiter-append [] back place found = grind
+last_delimiter-append (c ∷ front) back place found = grind (last_delimiter-append front back place found)
+
+pub last_delimiter-inside : (text : List ℕ) (place : ℕ) → last_delimiter text ≡ Some place → place < length text
+unfolding last_delimiter
+last_delimiter-inside [] place found = absurd (cc found)
+last_delimiter-inside (c ∷ rest) place found =
+    inside (last_delimiter rest) (λ at is. last_delimiter-inside rest at is) refl found
+  where
+    inside : (later : Option ℕ)
+        → ((at : ℕ) → last_delimiter rest ≡ Some at → at < length rest)
+        → last_delimiter rest ≡ later
+        → elim later [ Some at ↦ Some (suc at) | None ↦ cond (eqb c 45) (Some 0) None ] ≡ Some place
+        → place < length (c ∷ rest)
+    inside None _ _ here = grind only here
+    inside (Some at) back is here = grind only (here, back at is)
+
+-- ---- The rounds of the encoder: the length of the input is enough of them
+
+-- How often a code point occurs.
+unfoldable pub count : ℕ → List ℕ → ℕ
+count c [] = 0
+count c (x ∷ rest) = cond (eqb x c) 1 0 + count c rest
+
+-- A pass ends with this `h`, if it ends.
+abbrev pub Counted : ℕ → Option Pass → Type 0
+Counted total None = ⊤
+Counted total (Some end) = end.h ≡ total
+
+counted-after : (total : ℕ) (written : List ℕ) (left : Option Pass) → Counted total left
+    → Counted total (after written left)
+counted-after total written None _ = tt
+counted-after total written (Some end) is = is
+
+-- Each code point that a pass is for adds one to `h`.
+pub pass-counted : (n b delta bias h : ℕ) (input : List ℕ) → Counted (h + count n input) (pass n b delta bias h input)
+unfolding pass count
+pass-counted n b delta bias h [] = omega
+pass-counted n b delta bias h (c ∷ rest) =
+    split (λ delta bias h. pass-counted n b delta bias h rest) (ltb c n) (eqb c n) refl refl
+  where
+    split : ((delta bias h : ℕ) → Counted (h + count n rest) (pass n b delta bias h rest))
+        → (is_less is_same : Bool)
+        → ltb c n ≡ is_less
+        → eqb c n ≡ is_same
+        → Counted (h + (cond is_same 1 0 + count n rest)) (
+            cond is_less (cond (leb maxint delta) None (pass n b (delta + 1) bias h rest)) (
+              cond is_same (after (integer bias delta) (pass n b 0 (adapt delta (h + 1) (eqb h b)) (h + 1) rest)) (
+                pass n b delta bias h rest)))
+    split _ true true less same = absurd (grind only (less, same))
+    split back true false _ _ =
+        elim (leb maxint delta) as (λ flag.
+          Counted (h + (0 + count n rest)) (cond flag None (pass n b (delta + 1) bias h rest))) [
+          | true ↦ tt
+          | false ↦
+            subst (λ total. Counted total (pass n b (delta + 1) bias h rest)) omega
+              (back (delta + 1) bias h)
+        ]
+    split back false true _ _ =
+        counted-after (h + (1 + count n rest)) (integer bias delta)
+          (pass n b 0 (adapt delta (h + 1) (eqb h b)) (h + 1) rest)
+          (subst (λ total. Counted total (pass n b 0 (adapt delta (h + 1) (eqb h b)) (h + 1) rest)) omega
+            (back 0 (adapt delta (h + 1) (eqb h b)) (h + 1)))
+    split back false false _ _ =
+        subst (λ total. Counted total (pass n b delta bias h rest)) omega (back delta bias h)
+
+-- The RFC's `m` is in the input, and isn't below `n`.
+pub least-counted : (n m : ℕ) (input : List ℕ) → least n input ≡ Some m → (1 ≤ count m input) × (n ≤ m)
+unfolding least count
+least-counted n m [] found = absurd (cc found)
+least-counted n m (c ∷ rest) found =
+    split (λ other is. least-counted n other rest is) (ltb c n) (least n rest) refl refl found
+  where
+    split : ((other : ℕ) → least n rest ≡ Some other → (1 ≤ count other rest) × (n ≤ other))
+        → (is_less : Bool) (later : Option ℕ)
+        → ltb c n ≡ is_less
+        → least n rest ≡ later
+        → cond is_less later (smaller later c) ≡ Some m
+        → (1 ≤ cond (eqb c m) 1 0 + count m rest) × (n ≤ m)
+    split back true later _ is here =
+        let found = back m (is ∙ here) in
+        (omega only found.0, found.1)
+    split _ false None less _ here = (grind only here, grind only (here, less))
+    split back false (Some other) less is here =
+        let found = back other is in
+        (grind only (here, found.0), grind only (here, less, found.1))
+
+-- What a round does once the pass is over, and what it does once `m` is known. `next` is the rest of the rounds.
+abbrev pub finish : (next : ℕ → ℕ → ℕ → ℕ → Option (List ℕ)) (m : ℕ) → Option Pass → Option (List ℕ)
+finish next m None = None
+finish next m (Some end) = then end.digits (next (m + 1) (end.delta + 1) end.bias end.h)
+
+abbrev pub round :
+    (next : ℕ → ℕ → ℕ → ℕ → Option (List ℕ)) (input : List ℕ) (b n delta bias h : ℕ) → Option ℕ → Option (List ℕ)
+round next input b n delta bias h None = None
+round next input b n delta bias h (Some m) =
+    cond (ltb maxint (delta + (m - n) * (h + 1))) None (
+      finish next m (pass m b (delta + (m - n) * (h + 1)) bias h input))
+
+pub rounds-suc : (left : ℕ) (input : List ℕ) (b n delta bias h : ℕ)
+    → rounds (suc left) input b n delta bias h
+      ≡ cond (leb (length input) h) (Some []) (round (rounds left input b) input b n delta bias h (least n input))
+unfolding rounds
+rounds-suc left input b n delta bias h = split (least n input)
+  where
+    split : (found : Option ℕ)
+        → cond (leb (length input) h) (Some []) (
+            elim found [
+              | None ↦ None
+              | Some m ↦
+                cond (ltb maxint (delta + (m - n) * (h + 1))) None (
+                  elim (pass m b (delta + (m - n) * (h + 1)) bias h input) [
+                    | None ↦ None
+                    | Some end ↦ then end.digits (rounds left input b (m + 1) (end.delta + 1) end.bias end.h)
+                  ])
+            ])
+          ≡ cond (leb (length input) h) (Some []) (round (rounds left input b) input b n delta bias h found)
+    split None = refl
+    split (Some m) =
+        ap (λ it. cond (leb (length input) h) (Some []) (cond (ltb maxint (delta + (m - n) * (h + 1))) None it))
+          (inner (pass m b (delta + (m - n) * (h + 1)) bias h input))
+      where
+        inner : (end : Option Pass)
+            → elim end [
+                | None ↦ None
+                | Some end ↦ then end.digits (rounds left input b (m + 1) (end.delta + 1) end.bias end.h)
+              ]
+              ≡ finish (rounds left input b) m end
+        inner None = refl
+        inner (Some end) = refl
+
+finish-same : (next other : ℕ → ℕ → ℕ → ℕ → Option (List ℕ)) (m h total : ℕ) (end : Option Pass)
+    → Counted total end
+    → h < total
+    → ((n delta bias later : ℕ) → h < later → next n delta bias later ≡ other n delta bias later)
+    → finish next m end ≡ finish other m end
+finish-same next other m h total None _ _ _ = refl
+finish-same next other m h total (Some end) is more same =
+    ap (then end.digits) (same (m + 1) (end.delta + 1) end.bias end.h (omega only (is, more)))
+
+pub round-same : (next other : ℕ → ℕ → ℕ → ℕ → Option (List ℕ)) (input : List ℕ) (b n delta bias h : ℕ)
+    (found : Option ℕ)
+    → least n input ≡ found
+    → ((n delta bias later : ℕ) → h < later → next n delta bias later ≡ other n delta bias later)
+    → round next input b n delta bias h found ≡ round other input b n delta bias h found
+round-same next other input b n delta bias h None _ _ = refl
+round-same next other input b n delta bias h (Some m) is same =
+    let grown = delta + (m - n) * (h + 1) in
+    let once = least-counted n m input is in
+    ap (cond (ltb maxint grown) None)
+      (finish-same next other m h (h + count m input) (pass m b grown bias h input)
+        (pass-counted m b grown bias h input) (omega only once.0) same)
+
+pub rounds-done : (left : ℕ) (input : List ℕ) (b n delta bias h : ℕ)
+    → length input ≤ h
+    → rounds left input b n delta bias h ≡ Some []
+rounds-done zero input b n delta bias h short =
+    let done : leb (length input) h ≡ true = grind only short in
+    unfold rounds in rw done refl
+rounds-done (suc left) input b n delta bias h short =
+    let done : leb (length input) h ≡ true = grind only short in
+    rounds-suc left input b n delta bias h ∙ rw done refl
+
+-- Any bound from what is left of the input on gives the same.
+pub rounds-same : (f g : ℕ) (input : List ℕ) (b n delta bias h : ℕ)
+    → length input ≤ f + h
+    → length input ≤ g + h
+    → rounds f input b n delta bias h ≡ rounds g input b n delta bias h
+rounds-same zero zero input b n delta bias h _ _ = refl
+rounds-same zero (suc g) input b n delta bias h short _ =
+    rounds-done zero input b n delta bias h (omega only short)
+    ∙ sym (rounds-done (suc g) input b n delta bias h (omega only short))
+rounds-same (suc f) zero input b n delta bias h _ short =
+    rounds-done (suc f) input b n delta bias h (omega only short)
+    ∙ sym (rounds-done zero input b n delta bias h (omega only short))
+rounds-same (suc f) (suc g) input b n delta bias h a c =
+    rounds-suc f input b n delta bias h
+    ∙ ap (cond (leb (length input) h) (Some []))
+        (round-same (rounds f input b) (rounds g input b) input b n delta bias h (least n input) refl
+          (λ n delta bias later more.
+            rounds-same f g input b n delta bias later (omega only (a, more)) (omega only (c, more))))
+    ∙ sym (rounds-suc g input b n delta bias h)
+
+-- A round, with the same bound for the rounds after it.
+pub rounds-round : (input : List ℕ) (b n delta bias h : ℕ)
+    → h < length input
+    → rounds (length input) input b n delta bias h
+      ≡ round (rounds (length input) input b) input b n delta bias h (least n input)
+rounds-round input b n delta bias h more = at (length input) refl
+  where
+    at : (left : ℕ)
+        → length input ≡ left
+        → rounds left input b n delta bias h ≡ round (rounds left input b) input b n delta bias h (least n input)
+    at zero is = absurd (omega only (is, more))
+    at (suc left) is =
+        let going : leb (length input) h ≡ false = grind only more in
+        rounds-suc left input b n delta bias h
+        ∙ rw going refl
+        ∙ round-same (rounds left input b) (rounds (suc left) input b) input b n delta bias h (least n input) refl
+            (λ n delta bias later after.
+              rounds-same left (suc left) input b n delta bias later (omega only (is, after))
+                (omega only (is, after)))

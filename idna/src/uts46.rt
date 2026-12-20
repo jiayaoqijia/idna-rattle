@@ -1,0 +1,54 @@
+// Copyright 2026 The idna-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! The one part of `idna::uts46` that this version has: the length check on the result of ToASCII.
+
+/// Whether each label has from 1 to 63 bytes.
+fn labels_fit(name: &[u8]) -> bool
+    ensures { result ≡ specs.uts46.labels_fit 0 name.now }
+{
+    let mut run: usize = 0;
+    'labels: for &byte in name {
+        if byte == b'.' {
+            if run == 0 {
+                return false;
+            }
+            if run > 63 {
+                return false;
+            }
+            run = 0;
+        } else {
+            run += 1;
+        }
+    }
+    if run == 0 {
+        return false;
+    }
+    run <= 63
+}
+
+/// Performs the _VerifyDNSLength_ check on the output of the _ToASCII_ operation.
+///
+/// A dot at the end, which is that of the root label, is allowed only if the second argument is `true`.
+pub fn verify_dns_length(domain_name: &str, allow_trailing_dot: bool) -> bool
+    ensures { result ≡ specs.uts46.verify_dns_length domain_name.now allow_trailing_dot }
+{
+    let bytes = domain_name.as_bytes();
+    let n = bytes.len();
+    if n == 0 {
+        return false;
+    }
+    if bytes[n - 1] == b'.' {
+        if !allow_trailing_dot {
+            return false;
+        }
+        if n - 1 > 253 {
+            return false;
+        }
+        return labels_fit(bytes.split_at(n - 1).0);
+    }
+    if n > 253 {
+        return false;
+    }
+    labels_fit(bytes)
+}

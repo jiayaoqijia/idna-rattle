@@ -1,0 +1,280 @@
+// Copyright 2026 The idna-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Punycode (RFC 3492), with the interface of `idna::punycode`.
+//!
+//! Code points are `char`s, so `encode` takes a slice of them and `decode` gives a vector. `encode_str` and
+//! `decode_to_string` do the same for a `str` and a `String`.
+
+// The RFC's `maxint`. The integers here have 64 bits, so that the sums and products that the RFC compares with it
+// can't wrap.
+const MAXINT: u64 = 0xffff_ffff;
+
+/// The RFC's `adapt`.
+fn adapt(delta: u64, points: u64, is_first: bool) -> u64
+    requires { (delta ≤ specs.punycode.maxint) × (0 < points) }
+    ensures { result ≡ specs.punycode.adapt delta points is_first }
+    ensures small { result < 1099511627776 }
+{
+    let mut delta = delta / if is_first { 700 } else { 2 };
+    delta += delta / points;
+    let mut k = 0;
+    'reduce: while delta > 455 {
+        delta /= 35;
+        k += 36;
+    }
+    k + (36 * delta) / (delta + 38)
+}
+
+#[inline(always)]
+fn threshold(k: u64, bias: u64) -> u64
+    requires { bias < 1099511627776 }
+    ensures { result ≡ specs.punycode.threshold k bias }
+{
+    if k <= bias {
+        1
+    } else if k >= bias + 26 {
+        26
+    } else {
+        k - bias
+    }
+}
+
+#[inline(always)]
+fn digit_value(c: u8) -> Option<u64>
+    ensures { result ≡ specs.punycode.digit_value c }
+{
+    if b'0' <= c && c <= b'9' {
+        Some((c - 22) as u64)
+    } else if b'A' <= c && c <= b'Z' {
+        Some((c - b'A') as u64)
+    } else if b'a' <= c && c <= b'z' {
+        Some((c - b'a') as u64)
+    } else {
+        None
+    }
+}
+
+#[inline(always)]
+fn digit_char(value: u64) -> u8
+    requires { value < 36 }
+    ensures { result ≡ specs.punycode.digit_char value }
+{
+    if value < 26 { (97 + value) as u8 } else { (22 + value) as u8 }
+}
+
+// ---- Decoding
+
+fn last_delimiter(text: &[u8]) -> Option<usize>
+    ensures { result ≡ specs.punycode.last_delimiter text.now }
+{
+    let mut i = text.len();
+    'search: while i > 0 {
+        i -= 1;
+        if text[i] == b'-' {
+            return Some(i);
+        }
+    }
+    None
+}
+
+/// The basic code points, and then the RFC's main loop over the digits.
+fn start(basic: &[u8], digits: &[u8]) -> Option<Vec<char>>
+    ensures { result ≡ specs.punycode.start basic.now digits.now }
+{
+    let mut output: Vec<char> = Vec::with_capacity(basic.len() + digits.len());
+    'copy: for &byte in basic {
+        if byte >= 0x80 {
+            return None;
+        }
+        output.push(byte as char);
+    }
+    let mut n: u64 = 128;
+    let mut bias: u64 = 72;
+    let mut old_i: u64 = 0;
+    let mut i: u64 = 0;
+    let mut k: u64 = 36;
+    let mut w: u64 = 1;
+    'digits: for &byte in digits {
+        let digit = match digit_value(byte) {
+            Some(digit) => digit,
+            None => return None,
+        };
+        let t = threshold(k, bias);
+        i += digit * w;
+        if i > MAXINT {
+            return None;
+        }
+        if digit < t {
+            let points = output.len() as u64 + 1;
+            n += i / points;
+            let at = i % points;
+            if n > MAXINT {
+                return None;
+            }
+            let c = match char::from_u32(n as u32) {
+                Some(c) => c,
+                None => return None,
+            };
+            output.insert(at as usize, c);
+            bias = adapt(i - old_i, points, old_i == 0);
+            i = at + 1;
+            old_i = i;
+            k = 36;
+            w = 1;
+        } else {
+            w *= 36 - t;
+            if w > MAXINT {
+                return None;
+            }
+            k += 36;
+        }
+    }
+    if k != 36 {
+        return None;
+    }
+    Some(output)
+}
+
+/// Convert Punycode to Unicode: the code points of a text.
+///
+/// `None` if the text is malformed or a number in it is too large, which is exactly where `specs/Punycode.antt`
+/// says so.
+pub fn decode(input: &str) -> Option<Vec<char>>
+    ensures { result ≡ specs.punycode.decode input.now }
+{
+    let text = input.as_bytes();
+    match last_delimiter(text) {
+        None => start(text.split_at(0).0, text),
+        Some(place) => {
+            if place == 0 {
+                start(text.split_at(0).0, text)
+            } else {
+                start(text.split_at(place).0, text.split_at(place + 1).1)
+            }
+        }
+    }
+}
+
+/// Convert Punycode to a Unicode `String`.
+pub fn decode_to_string(input: &str) -> Option<String>
+    ensures { result ≡ specs.punycode.decode_to_string input.now }
+{
+    let characters = decode(input)?;
+    let mut text = String::with_capacity(characters.len());
+    'push: for &c in &characters {
+        text.push(c);
+    }
+    Some(text)
+}
+
+// ---- Encoding
+
+/// The smaller of what was found and `c`.
+#[inline(always)]
+fn smaller(found: Option<u64>, c: u64) -> Option<u64>
+    ensures { result ≡ specs.punycode.smaller found c }
+{
+    match found {
+        None => Some(c),
+        Some(other) => Some(if other <= c { other } else { c }),
+    }
+}
+
+/// The RFC's `m`: the smallest code point that is at least `n`.
+fn least(input: &[char], n: u64) -> Option<u64>
+    ensures { result ≡ specs.punycode.least n input.now }
+    ensures bounds { (m : ℕ) → result ≡ Some m → (n ≤ m) × (m < 4294967296) }
+{
+    let mut found: Option<u64> = None;
+    'scan: for &c in input {
+        let c = c as u64;
+        if c >= n {
+            found = smaller(found, c);
+        }
+    }
+    found
+}
+
+/// Writes `delta` as a generalized variable-length integer.
+fn write_integer(output: &mut Vec<u8>, bias: u64, delta: u64)
+    requires { (delta ≤ specs.punycode.maxint) × (bias < 1099511627776) }
+    ensures { output.new ≡ output.old ++ specs.punycode.integer bias delta }
+{
+    let mut q = delta;
+    let mut k = 36;
+    'digits: loop {
+        let t = threshold(k, bias);
+        if q < t {
+            break;
+        }
+        output.push(digit_char(t + (q - t) % (36 - t)));
+        q = (q - t) / (36 - t);
+        k += 36;
+    }
+    output.push(digit_char(q));
+}
+
+/// Convert Unicode to Punycode: the text of some code points.
+///
+/// `None` if a number is too large for 32 bits, which is exactly where `specs/Punycode.antt` says so.
+pub fn encode(input: &[char]) -> Option<String>
+    ensures { result ≡ specs.punycode.encode input.now }
+{
+    let length = input.len() as u64;
+    if length > MAXINT {
+        return None;
+    }
+    let mut output: Vec<u8> = Vec::with_capacity(input.len());
+    let mut basic: u64 = 0;
+    'copy: for &c in input {
+        if (c as u64) < 128 {
+            output.push(c as u8);
+            basic += 1;
+        }
+    }
+    if basic > 0 {
+        output.push(b'-');
+    }
+    let mut n: u64 = 128;
+    let mut delta: u64 = 0;
+    let mut bias: u64 = 72;
+    let mut h = basic;
+    'rounds: while h < length {
+        let m = least(input, n)?;
+        let step = (m - n) * (h + 1);
+        if step > MAXINT {
+            return None;
+        }
+        delta += step;
+        if delta > MAXINT {
+            return None;
+        }
+        n = m;
+        'pass: for &c in input {
+            let c = c as u64;
+            if c < n {
+                if delta >= MAXINT {
+                    return None;
+                }
+                delta += 1;
+            } else if c == n {
+                write_integer(&mut output, bias, delta);
+                bias = adapt(delta, h + 1, h == basic);
+                delta = 0;
+                h += 1;
+            }
+        }
+        delta += 1;
+        n += 1;
+    }
+    Some(unsafe { String::from_utf8_unchecked(output) })
+}
+
+/// Convert a Unicode `str` to Punycode.
+pub fn encode_str(input: &str) -> Option<String>
+    ensures { result ≡ specs.punycode.encode_str input.now }
+{
+    let characters: Vec<char> = input.chars().collect();
+    encode(&characters)
+}

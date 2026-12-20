@@ -1,0 +1,528 @@
+-- Copyright 2026 The idna-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- The answers to the goals that the default tactic leaves.
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub mod Loops
+pub mod Text
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Text.Utf8 use IsScalar
+from Rattle.idna.crate.needs use
+    punycode-decode-overflow_add-result-goal, punycode-decode-returns-goal,
+    punycode-decode-split_at-else-place-eq0-2-requires-goal, punycode-decode-split_at-else-place-eq0-requires-goal,
+    punycode-decode_to_string-push-preserved-goal, punycode-decode_to_string-returns-goal,
+    punycode-decode_to_string-returns-in_err-characters-goal, punycode-encode-copy-preserved-goal,
+    punycode-encode-from_utf8_unchecked-requires-goal, punycode-encode-pass-init-goal,
+    punycode-encode-pass-preserved-goal, punycode-encode-returns-goal, punycode-encode-returns-in_err-m-goal,
+    punycode-encode-returns-then-delta-ge4294967295-goal, punycode-encode-returns-then-delta-gt4294967295-goal,
+    punycode-encode-returns-then-length-gt4294967295-goal, punycode-encode-returns-then-step-gt4294967295-goal,
+    punycode-encode-rounds-init-goal, punycode-encode-rounds-preserved-goal,
+    punycode-least-returns-goal, punycode-least-scan-preserved-goal, punycode-write_integer-digit_char-2-requires-goal,
+    punycode-write_integer-digit_char-requires-goal, punycode-write_integer-digits-init-goal,
+    punycode-write_integer-digits-preserved-goal, punycode-write_integer-digits-smaller-goal,
+    punycode-write_integer-nonzero_div-q-goal, punycode-write_integer-nonzero_rem-q-goal,
+    punycode-write_integer-overflow_sub-q-3-goal, punycode-write_integer-overflow_sub-t-goal,
+    punycode-write_integer-returns-goal,
+    punycode-adapt-reduce-init-goal, punycode-adapt-reduce-preserved-goal, punycode-adapt-returns-goal,
+    punycode-digit_char-returns-goal, punycode-digit_value-returns-goal, punycode-last_delimiter-returns-goal,
+    punycode-last_delimiter-returns-then-text-eq45-goal, punycode-last_delimiter-search-init-goal,
+    punycode-last_delimiter-search-preserved-goal, punycode-start-copy-init-goal,
+    punycode-start-copy-preserved-goal, punycode-start-digits-init-goal, punycode-start-digits-preserved-goal,
+    punycode-start-overflow_add-i-goal, punycode-start-overflow_mul-i-goal, punycode-start-overflow_sub-w-goal,
+    punycode-start-returns-goal, punycode-start-returns-in-None-2-goal, punycode-start-returns-in-None-goal,
+    punycode-start-returns-then-byte-ge128-goal, punycode-start-returns-then-i-gt4294967295-goal,
+    punycode-start-returns-then-k-ne36-goal, punycode-start-returns-then-n-gt4294967295-goal,
+    punycode-start-returns-then-w-gt4294967295-goal, punycode-threshold-returns-goal
+from Rattle.idna.crate.proofs.Loops use
+    basic-utf8, copying-basic, copying-other, decode-first, decode-none, decode-split, decode-whole, encode-long,
+    passing-equal, passing-greater, passing-less, passing-overflow, passing-start, push-end, push-next,
+    rounding-end, rounding-large, rounding-next, rounding-none, rounding-start, scan-end, scan-skip, scan-take,
+    write-digit, write-end, write-last-digit, write-next, write-start,
+    adapt-next, adapt-start, copy-bad, copy-next, copy-start, digit-small, digits-bad, digits-cut, digits-end,
+    digits-heavy, digits-insert, digits-large, digits-more, digits-start, digits-wild, product-small, search-end,
+    search-found, search-next, search-start
+from Rattle.idna.specs.Laws use adapt_loop-end, last_delimiter-inside, threshold-high
+from Rattle.idna.specs.Punycode use adapt, decode, digit_char, digit_value, encode_str, is_scalar, maxint, threshold
+from RattleGenerated.Prelude use None, Option, Some
+from native.Bool use eqb, leb, ltb
+from native.List use drop, get_elem?, length, take
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], append-nil, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub ruleset default_tactic = (auto)
+
+-- ---- The small parts
+
+pub punycode-threshold-returns {𝓁} : punycode-threshold-returns-goal {𝓁}
+unfolding threshold
+punycode-threshold-returns known = grind_qf
+
+pub punycode-digit_value-returns {𝓁} : punycode-digit_value-returns-goal {𝓁}
+unfolding digit_value
+punycode-digit_value-returns known = grind_qf
+
+pub punycode-digit_char-returns {𝓁} : punycode-digit_char-returns-goal {𝓁}
+unfolding digit_char
+punycode-digit_char-returns known = grind_qf
+
+pub punycode-adapt-reduce-init {𝓁} : punycode-adapt-reduce-init-goal {𝓁}
+punycode-adapt-reduce-init known =
+    adapt-start known.args.delta known.args.points known.if-is_first.value known.delta.result known.delta-2.result
+      known.args.is_first known.requires.0
+      (elim known.if-is_first.branch [
+        | inl way ↦ grind only (way.if-is_first.is, way.value-is)
+        | inr way ↦ grind only (way.if-is_first.is, way.value-is)
+      ])
+      known.delta.is known.delta-2.is
+
+pub punycode-adapt-reduce-preserved {𝓁} : punycode-adapt-reduce-preserved-goal {𝓁}
+punycode-adapt-reduce-preserved known =
+    adapt-next known.args.delta known.args.points known.args.is_first known.reduce.delta known.reduce.k
+      known.delta-3.result known.k.result known.reduce.invariant known.reduce-test.is known.delta-3.is known.k.is
+
+pub punycode-adapt-returns {𝓁} : punycode-adapt-returns-goal {𝓁}
+punycode-adapt-returns known =
+    sym (adapt_loop-end known.reduce.delta known.reduce.k known.reduce-test.is) ∙ known.reduce.invariant.0
+
+-- ---- `last_delimiter`
+
+pub punycode-last_delimiter-search-init {𝓁} : punycode-last_delimiter-search-init-goal {𝓁}
+punycode-last_delimiter-search-init known =
+    search-start known.args.text.now known.len-i.result known.len-i.ensures.value
+
+pub punycode-last_delimiter-returns-then-text-eq45 {𝓁} : punycode-last_delimiter-returns-then-text-eq45-goal {𝓁}
+punycode-last_delimiter-returns-then-text-eq45 known =
+    search-found known.args.text.now known.search.i known.i.result known.element-text.value known.search-test.is
+      known.i.is known.element-text.is known.if-text-eq45.is known.search.invariant.1
+
+pub punycode-last_delimiter-search-preserved {𝓁} : punycode-last_delimiter-search-preserved-goal {𝓁}
+punycode-last_delimiter-search-preserved known =
+    search-next known.args.text.now known.search.i known.i.result known.element-text.value known.search-test.is
+      known.i.is known.element-text.is known.if-text-eq45.is known.search.invariant.1
+
+pub punycode-last_delimiter-returns {𝓁} : punycode-last_delimiter-returns-goal {𝓁}
+punycode-last_delimiter-returns known =
+    search-end known.args.text.now known.search.i known.search-test.is known.search.invariant.1
+
+-- ---- `start`
+
+pub punycode-start-copy-init {𝓁} : punycode-start-copy-init-goal {𝓁}
+punycode-start-copy-init known =
+    copy-start known.args.basic.now known.with_capacity-output.result known.into_iter.result
+      known.with_capacity-output.ensures.value known.into_iter.ensures.value
+
+pub punycode-start-returns-then-byte-ge128 {𝓁} : punycode-start-returns-then-byte-ge128-goal {𝓁}
+punycode-start-returns-then-byte-ge128 known =
+    let step = rw known.in-Some.is at known.next.ensures.value in
+    copy-bad known.args.basic.now known.args.digits.now known.copy.output known.copy.copy-iterator
+      known.borrow-next.new known.in-Some.field-0.now known.copy.invariant.0 step.lower known.if-byte-ge128.is
+
+pub punycode-start-copy-preserved {𝓁} : punycode-start-copy-preserved-goal {𝓁}
+punycode-start-copy-preserved known =
+    let step = rw known.in-Some.is at known.next.ensures.value in
+    copy-next known.args.basic.now known.copy.output known.copy.copy-iterator known.borrow-next.new
+      known.borrow-push.new known.in-Some.field-0.now known.copy.invariant step.lower known.if-byte-ge128.is
+      known.push.ensures.value
+
+pub punycode-start-digits-init {𝓁} : punycode-start-digits-init-goal {𝓁}
+punycode-start-digits-init known =
+    let step = rw known.in-None.is at known.next.ensures.value in
+    digits-start known.args.basic.now known.args.digits.now known.copy.output known.copy.copy-iterator
+      known.into_iter-2.result known.copy.invariant step.lower.0 known.into_iter-2.ensures.value
+
+pub punycode-start-returns-in-None {𝓁} : punycode-start-returns-in-None-goal {𝓁}
+punycode-start-returns-in-None known =
+    let step = rw known.in-Some-next.is at known.next-2.ensures.value in
+    let at = known.digits in
+    digits-bad known.args.basic.now known.args.digits.now at.n at.output at.bias at.old_i at.i at.k at.w
+      at.digits-iterator known.borrow-next-2.new known.in-Some-next.field-0.now at.invariant step.lower
+      (sym known.digit_value.ensures.value ∙ known.in-None-digit_value.is)
+
+pub punycode-start-overflow_mul-i {𝓁} : punycode-start-overflow_mul-i-goal {𝓁}
+punycode-start-overflow_mul-i known =
+    let digit = known.in-Some-digit_value.field-0 in
+    let small = digit-small known.in-Some-next.field-0.now digit
+      (sym known.digit_value.ensures.value ∙ known.in-Some-digit_value.is) in
+    omega only (product-small digit known.digits.w small known.digits.invariant.4)
+
+pub punycode-start-overflow_add-i {𝓁} : punycode-start-overflow_add-i-goal {𝓁}
+punycode-start-overflow_add-i known =
+    let digit = known.in-Some-digit_value.field-0 in
+    let small = digit-small known.in-Some-next.field-0.now digit
+      (sym known.digit_value.ensures.value ∙ known.in-Some-digit_value.is) in
+    omega only (product-small digit known.digits.w small known.digits.invariant.4, known.digits.invariant.1)
+
+pub punycode-start-returns-then-i-gt4294967295 {𝓁} : punycode-start-returns-then-i-gt4294967295-goal {𝓁}
+punycode-start-returns-then-i-gt4294967295 known =
+    let step = rw known.in-Some-next.is at known.next-2.ensures.value in
+    let at = known.digits in
+    digits-large known.args.basic.now known.args.digits.now at.n at.output at.bias at.old_i at.i at.k at.w
+      at.digits-iterator known.borrow-next-2.new known.in-Some-next.field-0.now known.in-Some-digit_value.field-0
+      known.i.result at.invariant step.lower (sym known.digit_value.ensures.value ∙ known.in-Some-digit_value.is)
+      known.i.is known.if-i-gt4294967295.is
+
+pub punycode-start-returns-then-n-gt4294967295 {𝓁} : punycode-start-returns-then-n-gt4294967295-goal {𝓁}
+punycode-start-returns-then-n-gt4294967295 known =
+    let step = rw known.in-Some-next.is at known.next-2.ensures.value in
+    let at = known.digits in
+    digits-wild known.args.basic.now known.args.digits.now at.n at.output at.bias at.old_i at.i at.k at.w
+      at.digits-iterator known.borrow-next-2.new known.in-Some-next.field-0.now known.in-Some-digit_value.field-0
+      known.i.result known.points.result known.n.result at.invariant step.lower
+      (sym known.digit_value.ensures.value ∙ known.in-Some-digit_value.is) known.i.is known.if-i-gt4294967295.is
+      (rw known.threshold-t.ensures.value at known.if-digit-t.is)
+      (known.points.is ∙ ap (λ it. it + 1) known.len-then-digit-t.ensures.value) known.n.is
+      (grind only known.if-n-gt4294967295.is)
+
+pub punycode-start-returns-in-None-2 {𝓁} : punycode-start-returns-in-None-2-goal {𝓁}
+punycode-start-returns-in-None-2 known =
+    let step = rw known.in-Some-next.is at known.next-2.ensures.value in
+    let at = known.digits in
+    let code = known.n.result in
+    let other : ¬ (IsScalar code) =
+      λ scalar. absurd (cc (sym known.in-None-from_u32.is ∙ (known.from_u32.ensures.value code).1 (refl, scalar))) in
+    digits-wild known.args.basic.now known.args.digits.now at.n at.output at.bias at.old_i at.i at.k at.w
+      at.digits-iterator known.borrow-next-2.new known.in-Some-next.field-0.now known.in-Some-digit_value.field-0
+      known.i.result known.points.result code at.invariant step.lower
+      (sym known.digit_value.ensures.value ∙ known.in-Some-digit_value.is) known.i.is known.if-i-gt4294967295.is
+      (rw known.threshold-t.ensures.value at known.if-digit-t.is)
+      (known.points.is ∙ ap (λ it. it + 1) known.len-then-digit-t.ensures.value) known.n.is (grind only other)
+
+pub punycode-start-overflow_sub-w {𝓁} : punycode-start-overflow_sub-w-goal {𝓁}
+punycode-start-overflow_sub-w known =
+    omega only (known.threshold-t.ensures.value, threshold-high known.digits.k known.digits.bias)
+
+pub punycode-start-returns-then-w-gt4294967295 {𝓁} : punycode-start-returns-then-w-gt4294967295-goal {𝓁}
+punycode-start-returns-then-w-gt4294967295 known =
+    let step = rw known.in-Some-next.is at known.next-2.ensures.value in
+    let at = known.digits in
+    digits-heavy known.args.basic.now known.args.digits.now at.n at.output at.bias at.old_i at.i at.k at.w
+      at.digits-iterator known.borrow-next-2.new known.in-Some-next.field-0.now known.in-Some-digit_value.field-0
+      known.i.result known.threshold-t.result known.w.result at.invariant step.lower
+      (sym known.digit_value.ensures.value ∙ known.in-Some-digit_value.is) known.i.is known.if-i-gt4294967295.is
+      known.threshold-t.ensures.value known.if-digit-t.is known.w.is known.if-w-gt4294967295.is
+
+pub punycode-start-digits-preserved {𝓁} : punycode-start-digits-preserved-goal {𝓁}
+punycode-start-digits-preserved known =
+    let step = rw known.in-Some-next.is at known.next-2.ensures.value in
+    let at = known.digits in
+    let digit_is = sym known.digit_value.ensures.value ∙ known.in-Some-digit_value.is in
+    let new = known.if-digit-t in
+    elim known.if-digit-t.branch [
+      | inl way ↦
+        let code = way.n.result in
+        let made = (way.from_u32.ensures.value way.in-Some-from_u32.field-0).0 way.in-Some-from_u32.is in
+        let moved =
+          digits-insert known.args.basic.now known.args.digits.now at.n at.output at.bias at.old_i at.i at.k at.w
+            at.digits-iterator known.borrow-next-2.new known.in-Some-next.field-0.now
+            known.in-Some-digit_value.field-0 known.i.result way.points.result code way.at.result
+            way.adapt-bias.result way.i-2.result way.borrow-insert.new at.invariant step.lower digit_is known.i.is
+            known.if-i-gt4294967295.is (rw known.threshold-t.ensures.value at way.if-digit-t.is)
+            (way.points.is ∙ ap (λ it. it + 1) way.len-then-digit-t.ensures.value) way.n.is way.at.is
+            way.if-n-gt4294967295.is made.1
+            (way.insert.ensures.value
+              ∙ ap (λ it. take way.at.result at.output ++ it ∷ drop way.at.result at.output) made.0)
+            (way.adapt-bias.ensures.value, way.adapt-bias.ensures.small) way.i-2.is in
+        rw (way.output-is, way.n-is, way.bias-is, way.i-is, way.old_i-is, way.k-is, way.w-is) moved
+      | inr way ↦
+        let moved =
+          digits-more known.args.basic.now known.args.digits.now at.n at.output at.bias at.old_i at.i at.k at.w
+            at.digits-iterator known.borrow-next-2.new known.in-Some-next.field-0.now
+            known.in-Some-digit_value.field-0 known.i.result known.threshold-t.result way.w.result way.k.result
+            at.invariant step.lower digit_is known.i.is known.if-i-gt4294967295.is known.threshold-t.ensures.value
+            way.if-digit-t.is way.w.is way.if-w-gt4294967295.is way.k.is in
+        rw (way.output-is, way.n-is, way.bias-is, way.i-is, way.old_i-is, way.k-is, way.w-is) moved
+    ]
+
+pub punycode-start-returns-then-k-ne36 {𝓁} : punycode-start-returns-then-k-ne36-goal {𝓁}
+punycode-start-returns-then-k-ne36 known =
+    let step = rw known.in-None-next.is at known.next-2.ensures.value in
+    let at = known.digits in
+    digits-cut known.args.basic.now known.args.digits.now at.n at.output at.bias at.old_i at.i at.k at.w
+      at.digits-iterator at.invariant step.lower.0 known.if-k-ne36.is
+
+pub punycode-start-returns {𝓁} : punycode-start-returns-goal {𝓁}
+punycode-start-returns known =
+    let step = rw known.in-None-next.is at known.next-2.ensures.value in
+    let at = known.digits in
+    digits-end known.args.basic.now known.args.digits.now at.n at.output at.bias at.old_i at.i at.k at.w
+      at.digits-iterator at.invariant step.lower.0 known.if-k-ne36.is
+
+-- ---- `decode`
+
+pub punycode-decode-split_at-else-place-eq0-requires {𝓁} : punycode-decode-split_at-else-place-eq0-requires-goal {𝓁}
+punycode-decode-split_at-else-place-eq0-requires known =
+    omega only
+      (last_delimiter-inside known.as_bytes-text.result.now known.in-Some.field-0
+        (sym known.last_delimiter.ensures.value ∙ known.in-Some.is))
+
+pub punycode-decode-overflow_add-result {𝓁} : punycode-decode-overflow_add-result-goal {𝓁}
+punycode-decode-overflow_add-result known =
+    omega only
+      ( last_delimiter-inside known.as_bytes-text.result.now known.in-Some.field-0
+          (sym known.last_delimiter.ensures.value ∙ known.in-Some.is)
+      , known.as_bytes-text.range-length )
+
+pub punycode-decode-split_at-else-place-eq0-2-requires {𝓁} :
+    punycode-decode-split_at-else-place-eq0-2-requires-goal {𝓁}
+punycode-decode-split_at-else-place-eq0-2-requires known =
+    omega only
+      (last_delimiter-inside known.as_bytes-text.result.now known.in-Some.field-0
+        (sym known.last_delimiter.ensures.value ∙ known.in-Some.is))
+
+pub punycode-decode-returns {𝓁} : punycode-decode-returns-goal {𝓁}
+punycode-decode-returns known =
+    let text = known.as_bytes-text.result.now in
+    let found = known.last_delimiter.ensures.value in
+    let same : text ≡ known.args.input.now = known.as_bytes-text.ensures.same in
+    let decoded : known.match-last_delimiter.value ≡ decode text =
+      elim known.match-last_delimiter.branch [
+        | inl way ↦
+          way.value-is
+          ∙ way.start.ensures.value
+          ∙ decode-whole text way.split_at.result.0.now (sym found ∙ way.in-None.is) way.split_at.ensures.front
+        | inr way ↦
+          let place_is = sym found ∙ way.in-Some.is in
+          way.value-is
+          ∙ elim way.if-place-eq0.branch [
+              | inl first ↦
+                first.value-is
+                ∙ first.start-then-place-eq0.ensures.value
+                ∙ decode-first text first.split_at-then-place-eq0.result.0.now way.in-Some.field-0 place_is
+                    first.if-place-eq0.is first.split_at-then-place-eq0.ensures.front
+              | inr later ↦
+                later.value-is
+                ∙ later.start-else-place-eq0.ensures.value
+                ∙ decode-split text later.split_at-else-place-eq0.result.0.now
+                    later.split_at-else-place-eq0-2.result.1.now way.in-Some.field-0 place_is later.if-place-eq0.is
+                    later.split_at-else-place-eq0.ensures.front later.split_at-else-place-eq0-2.ensures.rest
+            ]
+      ] in
+    decoded ∙ ap decode same
+
+pub punycode-decode_to_string-returns-in_err-characters {𝓁} :
+    punycode-decode_to_string-returns-in_err-characters-goal {𝓁}
+punycode-decode_to_string-returns-in_err-characters known =
+    decode-none known.args.input.now (sym known.decode-characters.ensures.value ∙ known.in_err-characters.is)
+
+pub punycode-decode_to_string-push-preserved {𝓁} : punycode-decode_to_string-push-preserved-goal {𝓁}
+punycode-decode_to_string-push-preserved known =
+    let step = rw known.in-Some.is at known.next.ensures.value in
+    push-next known.in_ok-characters.field-0 known.push.text known.borrow-push.new known.push.push-iterator
+      known.borrow-next.new known.in-Some.field-0.now known.push.invariant step.lower known.push-2.ensures.value
+
+pub punycode-decode_to_string-returns {𝓁} : punycode-decode_to_string-returns-goal {𝓁}
+punycode-decode_to_string-returns known =
+    let step = rw known.in-None.is at known.next.ensures.value in
+    push-end known.args.input.now known.in_ok-characters.field-0 known.push.text known.push.push-iterator
+      known.push.invariant step.lower.0 (sym known.decode-characters.ensures.value ∙ known.in_ok-characters.is)
+
+-- ---- `least` and `write_integer`
+
+pub punycode-least-scan-preserved {𝓁} : punycode-least-scan-preserved-goal {𝓁}
+punycode-least-scan-preserved known =
+    let step = rw known.in-Some.is at known.next.ensures.value in
+    let c_is = known.c.is in
+    let first : known.scan.scan-iterator ≡ known.c.result ∷ known.borrow-next.new = rw c_is step.lower in
+    elim known.if-c-n.branch [
+      | inl way ↦
+        rw (way.found-is, way.smaller-found.ensures.value)
+          (scan-take known.args.input.now known.scan.scan-iterator known.borrow-next.new known.args.n known.c.result
+            known.scan.found known.scan.invariant first way.if-c-n.is (omega only (c_is, known.ranges-c.c)))
+      | inr way ↦
+        rw way.found-is
+          (scan-skip known.args.input.now known.scan.scan-iterator known.borrow-next.new known.args.n known.c.result
+            known.scan.found known.scan.invariant first way.if-c-n.is)
+    ]
+
+pub punycode-least-returns {𝓁} : punycode-least-returns-goal {𝓁}
+punycode-least-returns known =
+    let step = rw known.in-None.is at known.next.ensures.value in
+    scan-end known.args.input.now known.scan.scan-iterator known.args.n known.scan.found known.scan.invariant
+      step.lower.0
+
+pub punycode-write_integer-digits-init {𝓁} : punycode-write_integer-digits-init-goal {𝓁}
+punycode-write_integer-digits-init known = write-start known.args.output.old known.args.bias known.args.delta
+
+pub punycode-write_integer-overflow_sub-t {𝓁} : punycode-write_integer-overflow_sub-t-goal {𝓁}
+punycode-write_integer-overflow_sub-t known =
+    omega only (known.threshold-t.ensures.value, threshold-high known.digits.k known.args.bias)
+
+pub punycode-write_integer-nonzero_rem-q {𝓁} : punycode-write_integer-nonzero_rem-q-goal {𝓁}
+punycode-write_integer-nonzero_rem-q known =
+    omega only (known.threshold-t.ensures.value, threshold-high known.digits.k known.args.bias)
+
+pub punycode-write_integer-overflow_sub-q-3 {𝓁} : punycode-write_integer-overflow_sub-q-3-goal {𝓁}
+punycode-write_integer-overflow_sub-q-3 known =
+    omega only (known.threshold-t.ensures.value, threshold-high known.digits.k known.args.bias)
+
+pub punycode-write_integer-nonzero_div-q {𝓁} : punycode-write_integer-nonzero_div-q-goal {𝓁}
+punycode-write_integer-nonzero_div-q known =
+    omega only (known.threshold-t.ensures.value, threshold-high known.digits.k known.args.bias)
+
+pub punycode-write_integer-digit_char-requires {𝓁} : punycode-write_integer-digit_char-requires-goal {𝓁}
+punycode-write_integer-digit_char-requires known =
+    write-digit known.digits.k known.args.bias known.digits.q known.threshold-t.result
+      known.threshold-t.ensures.value known.if-q-t.is
+
+pub punycode-write_integer-digits-preserved {𝓁} : punycode-write_integer-digits-preserved-goal {𝓁}
+punycode-write_integer-digits-preserved known =
+    (write-next known.args.output.old known.args.bias known.args.delta known.digits.output known.borrow-push.new
+      known.digits.q known.digits.k known.threshold-t.result known.digit_char.result known.q.result known.k.result
+      known.digits.invariant known.threshold-t.ensures.value known.if-q-t.is known.digit_char.ensures.value
+      known.push.ensures.value known.q.is known.k.is).0
+
+pub punycode-write_integer-digits-smaller {𝓁} : punycode-write_integer-digits-smaller-goal {𝓁}
+punycode-write_integer-digits-smaller known =
+    (write-next known.args.output.old known.args.bias known.args.delta known.digits.output known.borrow-push.new
+      known.digits.q known.digits.k known.threshold-t.result known.digit_char.result known.q.result known.k.result
+      known.digits.invariant known.threshold-t.ensures.value known.if-q-t.is known.digit_char.ensures.value
+      known.push.ensures.value known.q.is known.k.is).1
+
+pub punycode-write_integer-digit_char-2-requires {𝓁} : punycode-write_integer-digit_char-2-requires-goal {𝓁}
+punycode-write_integer-digit_char-2-requires known =
+    write-last-digit known.digits.k known.args.bias known.digits.q known.threshold-t.result
+      known.threshold-t.ensures.value known.if-q-t.is
+
+pub punycode-write_integer-returns {𝓁} : punycode-write_integer-returns-goal {𝓁}
+punycode-write_integer-returns known =
+    write-end known.args.output.old known.args.bias known.args.delta known.digits.output known.args.output.new
+      known.digits.q known.digits.k known.threshold-t.result known.digit_char-2.result known.digits.invariant
+      known.threshold-t.ensures.value known.if-q-t.is known.digit_char-2.ensures.value known.push-2.ensures.value
+
+-- ---- `encode`
+
+pub punycode-encode-returns-then-length-gt4294967295 {𝓁} : punycode-encode-returns-then-length-gt4294967295-goal {𝓁}
+punycode-encode-returns-then-length-gt4294967295 known =
+    encode-long known.args.input.now
+      (omega only (known.if-length-gt4294967295.is, known.length.is, known.len.ensures.value))
+
+pub punycode-encode-copy-preserved {𝓁} : punycode-encode-copy-preserved-goal {𝓁}
+punycode-encode-copy-preserved known =
+    let step = rw known.in-Some.is at known.next.ensures.value in
+    elim known.if-c-lt128.branch [
+      | inl way ↦
+        rw (way.output-is, way.basic-is)
+          (copying-basic known.args.input.now known.copy.output way.borrow-push.new known.copy.copy-iterator
+            known.borrow-next.new known.copy.basic known.in-Some.field-0.now way.basic.result known.copy.invariant
+            step.lower way.if-c-lt128.is way.push.ensures.value way.basic.is)
+      | inr way ↦
+        rw (way.output-is, way.basic-is)
+          (copying-other known.args.input.now known.copy.output known.copy.copy-iterator known.borrow-next.new
+            known.copy.basic known.in-Some.field-0.now known.copy.invariant step.lower way.if-c-lt128.is)
+    ]
+
+pub punycode-encode-rounds-init {𝓁} : punycode-encode-rounds-init-goal {𝓁}
+punycode-encode-rounds-init known =
+    let step = rw known.in-None.is at known.next.ensures.value in
+    let marked : known.if-basic-gt0.output ≡ known.copy.output ++ cond (ltb 0 known.copy.basic) [ 45 ] [] =
+      elim known.if-basic-gt0.branch [
+        | inl way ↦
+          let test : ltb 0 known.copy.basic ≡ true = grind only way.if-basic-gt0.is in
+          way.output-is ∙ way.push-then-basic-gt0.ensures.value ∙ rw test refl
+        | inr way ↦
+          let test : ltb 0 known.copy.basic ≡ false = grind only way.if-basic-gt0.is in
+          way.output-is ∙ sym (append-nil known.copy.output) ∙ rw test refl
+      ] in
+    rounding-start known.args.input.now known.copy.output known.copy.copy-iterator known.copy.basic
+      known.if-basic-gt0.output known.copy.invariant step.lower.0 marked
+
+pub punycode-encode-returns-in_err-m {𝓁} : punycode-encode-returns-in_err-m-goal {𝓁}
+punycode-encode-returns-in_err-m known =
+    let at = known.rounds in
+    let length_is = known.length.is ∙ known.len.ensures.value in
+    rounding-none known.args.input.now at.output at.n at.delta at.bias at.h at.invariant.0
+      (omega only (known.rounds-test.is, length_is)) (omega only (known.if-length-gt4294967295.is, length_is))
+      (sym known.least-m.ensures.value ∙ known.in_err-m.is)
+
+pub punycode-encode-returns-then-step-gt4294967295 {𝓁} : punycode-encode-returns-then-step-gt4294967295-goal {𝓁}
+punycode-encode-returns-then-step-gt4294967295 known =
+    let at = known.rounds in
+    let length_is = known.length.is ∙ known.len.ensures.value in
+    rounding-large known.args.input.now at.output at.n at.delta at.bias at.h known.in_ok-m.field-0 0 at.invariant.0
+      (omega only (known.rounds-test.is, length_is)) (omega only (known.if-length-gt4294967295.is, length_is))
+      (sym known.least-m.ensures.value ∙ known.in_ok-m.is)
+      (omega only (known.if-step-gt4294967295.is, known.step.is))
+
+pub punycode-encode-returns-then-delta-gt4294967295 {𝓁} : punycode-encode-returns-then-delta-gt4294967295-goal {𝓁}
+punycode-encode-returns-then-delta-gt4294967295 known =
+    let at = known.rounds in
+    let length_is = known.length.is ∙ known.len.ensures.value in
+    rounding-large known.args.input.now at.output at.n at.delta at.bias at.h known.in_ok-m.field-0 0 at.invariant.0
+      (omega only (known.rounds-test.is, length_is)) (omega only (known.if-length-gt4294967295.is, length_is))
+      (sym known.least-m.ensures.value ∙ known.in_ok-m.is)
+      (omega only (known.if-delta-gt4294967295.is, known.delta.is, known.step.is))
+
+pub punycode-encode-pass-init {𝓁} : punycode-encode-pass-init-goal {𝓁}
+punycode-encode-pass-init known =
+    let at = known.rounds in
+    let length_is = known.length.is ∙ known.len.ensures.value in
+    let m = known.in_ok-m.field-0 in
+    ( passing-start known.args.input.now at.output known.into_iter-2.result at.n at.delta at.bias at.h m
+        known.delta.result at.invariant.0 (omega only (known.rounds-test.is, length_is))
+        (sym known.least-m.ensures.value ∙ known.in_ok-m.is) (known.least-m.ensures.bounds m known.in_ok-m.is).1
+        (omega only (known.delta.is, known.step.is)) known.if-delta-gt4294967295.is known.into_iter-2.ensures.value
+    , at.invariant.1 )
+
+pub punycode-encode-returns-then-delta-ge4294967295 {𝓁} : punycode-encode-returns-then-delta-ge4294967295-goal {𝓁}
+punycode-encode-returns-then-delta-ge4294967295 known =
+    let step = rw known.in-Some-next.is at known.next-2.ensures.value in
+    let at = known.pass in
+    let length_is = known.length.is ∙ known.len.ensures.value in
+    passing-overflow known.args.input.now at.output at.pass-iterator known.borrow-next-2.new known.in_ok-m.field-0
+      at.delta at.bias at.h known.c.result at.invariant.0 (rw known.c.is step.lower) known.if-c-n.is
+      known.if-delta-ge4294967295.is (omega only (known.if-length-gt4294967295.is, length_is))
+
+pub punycode-encode-pass-preserved {𝓁} : punycode-encode-pass-preserved-goal {𝓁}
+punycode-encode-pass-preserved known =
+    let step = rw known.in-Some-next.is at known.next-2.ensures.value in
+    let at = known.pass in
+    let n = known.in_ok-m.field-0 in
+    let first : at.pass-iterator ≡ known.c.result ∷ known.borrow-next-2.new = rw known.c.is step.lower in
+    ( elim known.if-c-n.branch [
+        | inl way ↦
+          rw (way.output-is, way.bias-is, way.h-is, way.delta-is)
+            (passing-less known.args.input.now at.output at.pass-iterator known.borrow-next-2.new n at.delta at.bias
+              at.h known.c.result way.delta-2.result at.invariant.0 first way.if-c-n.is way.if-delta-ge4294967295.is
+              way.delta-2.is)
+        | inr way ↦
+          rw (way.output-is, way.bias-is, way.h-is, way.delta-is)
+            (elim way.if-c-n-else-c-n.branch [
+              | inl same ↦
+                rw (same.output-is, same.bias-is, same.delta-is, same.h-is)
+                  (passing-equal known.args.input.now at.output same.borrow-write_integer.new at.pass-iterator
+                    known.borrow-next-2.new n at.delta at.bias at.h known.c.result same.adapt-bias.result
+                    same.h.result known.copy.basic at.invariant.0 first same.if-c-n-else-c-n.is at.invariant.1
+                    same.write_integer.ensures.value
+                    (same.adapt-bias.ensures.value, same.adapt-bias.ensures.small) same.h.is)
+              | inr other ↦
+                rw (other.output-is, other.bias-is, other.delta-is, other.h-is)
+                  (passing-greater known.args.input.now at.output at.pass-iterator known.borrow-next-2.new n at.delta
+                    at.bias at.h known.c.result at.invariant.0 first way.if-c-n.is other.if-c-n-else-c-n.is)
+            ])
+      ]
+    , at.invariant.1 )
+
+pub punycode-encode-rounds-preserved {𝓁} : punycode-encode-rounds-preserved-goal {𝓁}
+punycode-encode-rounds-preserved known =
+    let step = rw known.in-None-next.is at known.next-2.ensures.value in
+    let at = known.pass in
+    ( rounding-next known.args.input.now at.output at.pass-iterator known.in_ok-m.field-0 at.delta at.bias at.h
+        known.n.result known.delta-2.result at.invariant.0 step.lower.0 known.n.is known.delta-2.is
+    , at.invariant.1 )
+
+pub punycode-encode-from_utf8_unchecked-requires {𝓁} : punycode-encode-from_utf8_unchecked-requires-goal {𝓁}
+punycode-encode-from_utf8_unchecked-requires known = basic-utf8 known.rounds.output known.rounds.invariant.0.4
+
+pub punycode-encode-returns {𝓁} : punycode-encode-returns-goal {𝓁}
+punycode-encode-returns known =
+    let at = known.rounds in
+    let length_is = known.length.is ∙ known.len.ensures.value in
+    ap Some known.from_utf8_unchecked.ensures.value
+    ∙ rounding-end known.args.input.now at.output at.n at.delta at.bias at.h at.invariant.0
+        (omega only (known.rounds-test.is, length_is)) (omega only (known.if-length-gt4294967295.is, length_is))

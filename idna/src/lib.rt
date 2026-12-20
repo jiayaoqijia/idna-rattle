@@ -1,0 +1,14 @@
+// Copyright 2026 The idna-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! A part of the Rust crate `idna`: its Punycode, and the length check of its `uts46`. The processing of domain
+//! names (UTS #46) is missing.
+//!
+//! `specs/Punycode.antt` follows RFC 3492. The contracts say that each function here gives exactly what it defines,
+//! and `specs/Roundtrip.antt` has what follows for callers.
+
+#![targets("x86_64-linux")]
+#![total]
+
+pub mod punycode;
+pub mod uts46;

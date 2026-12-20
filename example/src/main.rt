@@ -1,0 +1,45 @@
+// Copyright 2026 The idna-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Writes and reads Punycode, and proves something about a function that does both.
+
+#![targets("x86_64-linux")]
+
+use idna::punycode;
+
+/// Encodes and decodes again. The contract says that this can lose the code points, but can't change them.
+#[total]
+pub fn there_and_back(input: &[char]) -> Option<Vec<char>>
+    ensures { (back : List ℕ) → result ≡ Some back → back ≡ input.now }
+{
+    match punycode::encode(input) {
+        None => None,
+        Some(text) => punycode::decode(text.as_str()),
+    }
+}
+
+#[unconfined]
+fn main() {
+    // "bücher", and the first sample of the RFC's section 7.1
+    assert!(punycode::encode_str("b\u{fc}cher") == Some(String::from("bcher-kva")));
+    assert!(punycode::decode_to_string("bcher-kva") == Some(String::from("b\u{fc}cher")));
+    assert!(punycode::decode_to_string("egbpdaj6bu4bxfgehfvwxn").is_some());
+
+    // A digit that is none, and a number that is too large for 32 bits
+    assert!(punycode::decode("bcher-kv!").is_none());
+    assert!(punycode::decode("99999999").is_none());
+
+    assert!(idna::uts46::verify_dns_length("xn--bcher-kva.example", false));
+    assert!(!idna::uts46::verify_dns_length("xn--bcher-kva.example.", false));
+    assert!(idna::uts46::verify_dns_length("xn--bcher-kva.example.", true));
+    assert!(!idna::uts46::verify_dns_length("a..b", true));
+
+    for text in ["m\u{fc}nchen", "\u{4f8b}\u{3048}", "plain"] {
+        let characters: Vec<char> = text.chars().collect();
+        match punycode::encode(&characters) {
+            Some(encoded) => println!("{} -> {}", text, encoded),
+            None => println!("{}: too long", text),
+        }
+        assert!(there_and_back(&characters) == Some(characters));
+    }
+}

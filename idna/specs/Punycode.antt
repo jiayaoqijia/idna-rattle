@@ -1,0 +1,194 @@
+-- Copyright 2026 The idna-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- Punycode, as RFC 3492 defines it: https://www.rfc-editor.org/rfc/rfc3492
+--
+-- A code point is a number, and a text is the list of its bytes. This file is all that a reader has to compare with
+-- sections 5 and 6 of the RFC. Each definition names the part that it follows. Integers are natural numbers here, and
+-- every place where the RFC says "fail on overflow" compares with `maxint`, the largest value of 32 bits.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌
+from native.Bool use eqb, leb, ltb
+from native.List use drop, length, take
+from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
+from RattleGenerated.Prelude use None, Option, Some
+from std.List use List, [], ◌++◌, ◌∷◌
+from Rattle.core.specs.Text.Characters use characters_of
+from Rattle.core.specs.Text.Utf8 use encode_all
+
+-- ---- Section 5: the parameters
+
+-- base = 36, tmin = 1, tmax = 26, skew = 38, damp = 700, initial_bias = 72, initial_n = 128, delimiter = `-` (45).
+
+abbrev pub maxint : ℕ
+maxint = 4294967295
+
+-- Basic code points are those of ASCII.
+abbrev pub is_basic : ℕ → Bool
+is_basic c = ltb c 128
+
+-- The character of a digit's value: 0 to 25 are `a` to `z`, and 26 to 35 are `0` to `9`.
+unfoldable pub digit_char : ℕ → ℕ
+digit_char v = cond (ltb v 26) (97 + v) (22 + v)
+
+-- The value of a character as a digit. Letters count in both cases.
+unfoldable pub digit_value : ℕ → Option ℕ
+digit_value c =
+    cond (leb 48 c && leb c 57) (Some (c - 22)) (
+      cond (leb 65 c && leb c 90) (Some (c - 65)) (cond (leb 97 c && leb c 122) (Some (c - 97)) None))
+
+-- The threshold of the digit at position `k`, which is `base` for the first digit and grows by `base`.
+unfoldable pub threshold : (k bias : ℕ) → ℕ
+threshold k bias = cond (leb k bias) 1 (cond (leb (bias + 26) k) 26 (k - bias))
+
+-- ---- Section 6.1: bias adaptation
+
+-- The loop `while delta > ((base - tmin) * tmax) div 2`. It ends because `delta` falls. `steps` only bounds the
+-- recursion, and `delta` itself is enough of it.
+unfoldable pub adapt_loop : (steps delta k : ℕ) → ℕ
+adapt_loop zero delta k = k + (36 * delta) / (delta + 38)
+adapt_loop (suc steps) delta k =
+    cond (ltb 455 delta) (adapt_loop steps (delta / 35) (k + 36)) (k + (36 * delta) / (delta + 38))
+
+unfoldable pub adapt : (delta numpoints : ℕ) (is_first : Bool) → ℕ
+adapt delta numpoints is_first =
+    let halved = delta / cond is_first 700 2 in
+    let grown = halved + halved / numpoints in
+    adapt_loop grown grown 0
+
+-- ---- Section 6.2: decoding
+
+abbrev pub is_scalar : ℕ → Bool
+is_scalar c = ltb c 55296 || (leb 57344 c && ltb c 1114112)
+
+abbrev pub insert : (at c : ℕ) → List ℕ → List ℕ
+insert at c out = take at out ++ c ∷ drop at out
+
+-- The main loop, a digit at a time. `n`, `out`, `bias`, `i`, `k` and `w` are the RFC's variables, and `old_i` is
+-- its `oldi`. Between two integers, `k` is `base` and `w` is 1. The text may end only there.
+--
+-- A code point has to be a scalar value, which is more than the RFC asks, and is what the Rust crate does. It is
+-- also what covers the RFC's "let n = n + i div (length(output) + 1), fail on overflow".
+unfoldable pub run : (n : ℕ) (out : List ℕ) (bias old_i i k w : ℕ) → List ℕ → Option (List ℕ)
+run n out bias old_i i k w [] = cond (eqb k 36) (Some out) None
+run n out bias old_i i k w (c ∷ rest) =
+    elim (digit_value c) [
+      | None ↦ None
+      | Some digit ↦
+        let t = threshold k bias in
+        let i = i + digit * w in
+        cond (ltb maxint i) None (
+          cond (ltb digit t) (
+            let n = n + i / (length out + 1) in
+            let at = i % (length out + 1) in
+            cond (is_scalar n) (
+              run n (insert at n out) (adapt (i - old_i) (length out + 1) (eqb old_i 0)) (at + 1) (at + 1) 36 1 rest
+            ) None
+          ) (cond (ltb maxint (w * (36 - t))) None (run n out bias old_i i (k + 36) (w * (36 - t)) rest)))
+    ]
+
+-- The place of the last delimiter.
+unfoldable pub last_delimiter : List ℕ → Option ℕ
+last_delimiter [] = None
+last_delimiter (c ∷ rest) =
+    elim (last_delimiter rest) [ Some place ↦ Some (suc place) | None ↦ cond (eqb c 45) (Some 0) None ]
+
+unfoldable pub all_basic : List ℕ → Bool
+all_basic [] = true
+all_basic (c ∷ rest) = is_basic c && all_basic rest
+
+unfoldable pub start : (basic digits : List ℕ) → Option (List ℕ)
+start basic digits = cond (all_basic basic) (run 128 basic 72 0 0 36 1 digits) None
+
+-- The code points of a text, or `None` where the RFC says "fail". What stands before the last delimiter is copied.
+-- If nothing does, then the digits start at the beginning of the text, as in the RFC, so a text that begins with its
+-- only delimiter fails.
+unfoldable pub decode : List ℕ → Option (List ℕ)
+decode text =
+    elim (last_delimiter text) [
+      | None ↦ start [] text
+      | Some place ↦ cond (eqb place 0) (start [] text) (start (take place text) (drop (place + 1) text))
+    ]
+
+-- ---- Section 6.3: encoding
+
+-- A generalized variable-length integer, the loop `for k = base to infinity in steps of base`. `steps` only bounds
+-- the recursion, and `q` itself is enough of it.
+unfoldable pub integer_from : (steps bias k q : ℕ) → List ℕ
+integer_from zero bias k q = [ digit_char q ]
+integer_from (suc steps) bias k q =
+    let t = threshold k bias in
+    cond (ltb q t) [ digit_char q ] (
+      digit_char (t + (q - t) % (36 - t)) ∷ integer_from steps bias (k + 36) ((q - t) / (36 - t)))
+
+unfoldable pub integer : (bias delta : ℕ) → List ℕ
+integer bias delta = integer_from delta bias 36 delta
+
+-- The smaller of a code point and what was found before it, if anything was.
+abbrev pub smaller : Option ℕ → ℕ → Option ℕ
+smaller None c = Some c
+smaller (Some other) c = Some (cond (leb other c) other c)
+
+-- The smallest code point that is at least `n`, the RFC's `m`.
+unfoldable pub least : (n : ℕ) → List ℕ → Option ℕ
+least n [] = None
+least n (c ∷ rest) = cond (ltb c n) (least n rest) (smaller (least n rest) c)
+
+-- What one pass over the input leaves: the digits that it wrote, and the RFC's `delta`, `bias` and `h`.
+pub record Pass : Type 0 where
+  pub digits : List ℕ
+  pub delta : ℕ
+  pub bias : ℕ
+  pub h : ℕ
+
+abbrev pub after : List ℕ → Option Pass → Option Pass
+after written = elim [ None ↦ None | Some left ↦ Some (record left { digits = written ++ left.digits }) ]
+
+-- The loop `for each code point c in the input (in order)`, for the code point `n`. `b` is the number of basic code
+-- points.
+unfoldable pub pass : (n b delta bias h : ℕ) → List ℕ → Option Pass
+pass n b delta bias h [] = Some (record { digits = []; delta = delta; bias = bias; h = h })
+pass n b delta bias h (c ∷ rest) =
+    cond (ltb c n) (cond (leb maxint delta) None (pass n b (delta + 1) bias h rest)) (
+      cond (eqb c n) (after (integer bias delta) (pass n b 0 (adapt delta (h + 1) (eqb h b)) (h + 1) rest)) (
+        pass n b delta bias h rest))
+
+abbrev pub then : List ℕ → Option (List ℕ) → Option (List ℕ)
+then written = elim [ None ↦ None | Some more ↦ Some (written ++ more) ]
+
+-- The loop `while h < length(input)`, which gives the digits. `left` only bounds the recursion: each round encodes
+-- at least one code point, so the length of the input is enough of it.
+unfoldable pub rounds : (left : ℕ) (input : List ℕ) (b n delta bias h : ℕ) → Option (List ℕ)
+rounds zero input b n delta bias h = cond (leb (length input) h) (Some []) None
+rounds (suc left) input b n delta bias h =
+    cond (leb (length input) h) (Some []) (
+      elim (least n input) [
+        | None ↦ None
+        | Some m ↦
+          let delta = delta + (m - n) * (h + 1) in
+          cond (ltb maxint delta) None (
+            elim (pass m b delta bias h input) [
+              | None ↦ None
+              | Some end ↦ then end.digits (rounds left input b (m + 1) (end.delta + 1) end.bias end.h)
+            ])
+      ])
+
+unfoldable pub basics : List ℕ → List ℕ
+basics [] = []
+basics (c ∷ rest) = cond (is_basic c) (c ∷ basics rest) (basics rest)
+
+-- The text of some code points, or `None` where the RFC says "fail on overflow". The basic code points come first,
+-- with a delimiter if there are any. An input of more than `maxint` code points also fails, as in the Rust crate.
+unfoldable pub encode : List ℕ → Option (List ℕ)
+encode input =
+    let b = length (basics input) in
+    cond (ltb maxint (length input)) None (
+      then (basics input ++ cond (ltb 0 b) [ 45 ] []) (rounds (length input) input b 128 0 72 b))
+
+-- ---- For a `str` and a `String`, which are in UTF-8
+
+unfoldable pub encode_str : List ℕ → Option (List ℕ)
+encode_str text = encode (characters_of text)
+
+unfoldable pub decode_to_string : List ℕ → Option (List ℕ)
+decode_to_string text = elim (decode text) [ None ↦ None | Some characters ↦ Some (encode_all characters) ]

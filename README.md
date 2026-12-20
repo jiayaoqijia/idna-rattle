@@ -110,9 +110,10 @@ git -C rattle checkout 3237c1496
 (cd rattle/rattle && ./bootstrap.sh)
 ```
 
-Then put this repository beside it, check every proof, and run the tests:
+Then get this repository beside it, check every proof, and run the tests:
 
 ```bash
+git clone https://github.com/jiayaoqijia/idna-rattle.git
 cd idna-rattle
 bazel build //...
 bazel run //example

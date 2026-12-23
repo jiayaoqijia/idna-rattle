@@ -47,6 +47,8 @@
 > [!IMPORTANT]
 > **This is a part of `idna`, not all of it.** It has the module `punycode` and the length check of `uts46`. The
 > processing of whole domain names (`domain_to_ascii`, `domain_to_unicode`, `Uts46`) [is missing](#what-is-missing).
+> `punycode` takes texts of any length, and its time grows with the square of it, so limit the length of a text from a
+> stranger.
 
 A domain name such as `bücher.example` travels through the DNS as `xn--bcher-kva.example`. The part after `xn--` is
 Punycode: the ASCII letters of the label, a hyphen, and then numbers that say where each other code point goes. The
@@ -483,8 +485,9 @@ processor with AVX2, and the last column lets rustc assume it too.
 These are the best of 27 runs on a shared cloud machine (Intel Xeon at 2.2 GHz), so small differences mean little. A
 label is random lower-case letters with some code points of the script named, or only those. Decoding is faster here
 because the code points go straight into the result, and encoding is a little slower. Both encoders pass over the
-whole input once for each code point that isn't ASCII, so their time grows with the square of the length. Nothing
-here uses SIMD. `bazel run //bench` and `cargo run --release` in `bench/rust` time the same source.
+whole input once for each code point that isn't ASCII, so their time grows with the square of the length. So does the
+time of decoding, since each code point is put into its place in a list: 262 kB took 0.7 s. A label of a domain name has
+at most 63 bytes, so check the length first, with `verify_dns_length` or by hand. Nothing here uses SIMD. `bazel run //bench` and `cargo run --release` in `bench/rust` time the same source.
 
 ## FAQ
 
